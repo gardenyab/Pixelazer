@@ -15,13 +15,13 @@ import typing
 from urllib.parse import urlparse
 
 import emoji
-import pixelazertl
+import herokutl
 import requests
-from pixelazertl import hints
-from pixelazertl.tl.custom.message import Message
-from pixelazertl.tl.functions.account import UpdateNotifySettingsRequest
-from pixelazertl.tl.functions.channels import CreateChannelRequest, EditPhotoRequest
-from pixelazertl.tl.functions.messages import (
+from herokutl import hints
+from herokutl.tl.custom.message import Message
+from herokutl.tl.functions.account import UpdateNotifySettingsRequest
+from herokutl.tl.functions.channels import CreateChannelRequest, EditPhotoRequest
+from herokutl.tl.functions.messages import (
     CreateForumTopicRequest,
     EditForumTopicRequest,
     GetDialogFiltersRequest,
@@ -30,7 +30,7 @@ from pixelazertl.tl.functions.messages import (
     SetHistoryTTLRequest,
     UpdateDialogFilterRequest,
 )
-from pixelazertl.tl.types import (
+from herokutl.tl.types import (
     Channel,
     ForumTopic,
     ForumTopicDeleted,
@@ -88,7 +88,7 @@ FormattingEntity = typing.Union[
     MessageEntitySpoiler,
 ]
 
-parser = pixelazertl.utils.sanitize_parse_mode("html")
+parser = herokutl.utils.sanitize_parse_mode("html")
 logger = logging.getLogger(__name__)
 
 TAG_RE = re.compile(r"</?([a-zA-Z][a-zA-Z0-9\-]*)(?:\s[^<>]*)?>")
@@ -176,17 +176,20 @@ def remove_html(text: str, escape: bool = False, keep_emojis: bool = False) -> s
     :param keep_emojis: Keep custom emojis
     :return: Text without HTML
     """
-    return (escape_html if escape else str)(
-        re.sub(
-            (
-                r"(<\/?a.*?>|<\/?b>|<\/?i>|<\/?u>|<\/?strong>|<\/?em>|<\/?code.*?>|<\/?strike>|<\/?del>|<\/?pre.*?>|<\/?blockquote.*?>)"
-                if keep_emojis
-                else r"(<\/?a.*?>|<\/?b>|<\/?i>|<\/?u>|<\/?strong>|<\/?em>|<\/?code.*?>|<\/?strike>|<\/?del>|<\/?pre.*?>|<\/?emoji.*?>|<\/?blockquote.*?>)"
-            ),
-            "",
-            text,
-        )
+    cleaned = re.sub(
+        (
+            r"(<\/?a.*?>|<\/?b>|<\/?i>|<\/?u>|<\/?strong>|<\/?em>|<\/?code.*?>|<\/?strike>|<\/?del>|<\/?pre.*?>|<\/?blockquote.*?>)"
+            if keep_emojis
+            else r"(<\/?a.*?>|<\/?b>|<\/?i>|<\/?u>|<\/?strong>|<\/?em>|<\/?code.*?>|<\/?strike>|<\/?del>|<\/?pre.*?>|<\/?emoji.*?>|<\/?tg-emoji.*?>|<\/?blockquote.*?>)"
+        ),
+        "",
+        text,
     )
+
+    if not escape:
+        return cleaned
+
+    return escape_non_html(cleaned) if keep_emojis else escape_html(cleaned)
 
 
 def check_url(url: str) -> bool:
@@ -218,6 +221,34 @@ def get_link(user: User | Channel, /) -> str:
     )
 
 
+async def is_private_asset_channel(client, peer, *, allow_participants: bool = False) -> bool:
+    try:
+        entity = await client.get_entity(peer, force=True)
+        if (
+            not isinstance(entity, Channel)
+            or not entity.creator
+            or entity.username
+            or any(getattr(name, "active", False) for name in (entity.usernames or []))
+        ):
+            return False
+        if allow_participants:
+            return True
+        allowed = {client.tg_id}
+        inline = getattr(getattr(client, "loader", None), "inline", None)
+        bot_id = getattr(inline, "bot_id", None)
+        if bot_id:
+            allowed.add(bot_id)
+        participants = await client.get_participants(entity, limit=len(allowed) + 1)
+        return (
+            bool(participants)
+            and client.tg_id in {user.id for user in participants}
+            and all(user.id in allowed for user in participants)
+            and getattr(participants, "total", len(participants)) <= len(allowed)
+        )
+    except Exception:
+        return False
+
+
 async def asset_channel(
     client: CustomTelegramClient,
     title: str,
@@ -232,6 +263,7 @@ async def asset_channel(
     forum: bool = False,
     hide_general: bool = False,
     _folder: str | None = None,
+    allow_participants: bool = False,
 ) -> tuple[Channel, bool]:
     """
     Create new channel (if needed) and return its entity
@@ -256,10 +288,16 @@ async def asset_channel(
         title in client._channels_cache
         and client._channels_cache[title]["exp"] > time.time()
     ):
-        return client._channels_cache[title]["peer"], False
+        peer = client._channels_cache[title]["peer"]
+        if await is_private_asset_channel(
+            client, peer, allow_participants=allow_participants
+        ):
+            return peer, False
 
     async for d in client.iter_dialogs():
-        if d.title == title:
+        if d.title == title and await is_private_asset_channel(
+            client, d.entity, allow_participants=allow_participants
+        ):
             client._channels_cache[title] = {"peer": d.entity, "exp": int(time.time())}
             if invite_bot:
                 if all(
@@ -317,7 +355,7 @@ async def asset_channel(
             folder = next(
                 folder
                 for folder in folders
-                if not isinstance(folder, pixelazertl.tl.types.DialogFilterDefault)
+                if not isinstance(folder, herokutl.tl.types.DialogFilterDefault)
                 and folder.title.text.lower() == _folder.lower()
             )
         except Exception:
@@ -403,6 +441,8 @@ async def asset_forum_topic(
         )
         await fw_protect()
         for found_topic in result.topics:
+            if isinstance(found_topic, ForumTopicDeleted):
+                continue
             if found_topic.title == topic_title:
                 forums_cache.setdefault(entity.title, {})[topic_title] = found_topic.id
                 return found_topic.id
@@ -593,7 +633,7 @@ def get_chat_id(message: Message) -> int:
     :param message: Message to get chat ID from
     :return: Chat ID
     """
-    return pixelazertl.utils.resolve_id(
+    return herokutl.utils.resolve_id(
         getattr(message, "chat_id", None)
         or getattr(getattr(message, "chat", None), "id", None)
     )[0]
@@ -605,7 +645,7 @@ def get_entity_id(entity: hints.Entity) -> int:
     :param entity: Entity to get ID from
     :return: Entity ID
     """
-    return pixelazertl.utils.get_peer_id(entity)
+    return herokutl.utils.get_peer_id(entity)
 
 
 def escape_html(text: str, /) -> str:  # sourcery skip

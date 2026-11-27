@@ -19,8 +19,8 @@ import random
 import time
 from io import BytesIO
 
-from pixelazertl.tl.types import Message
-from pixelazertl.types import InputMediaWebPage
+from herokutl.tl.types import Message
+from herokutl.types import InputMediaWebPage
 
 from .. import loader, main, utils
 from ..inline.types import InlineCall
@@ -79,17 +79,24 @@ class LoggerMod(loader.Module):
         )
 
     def _pass_config_to_logger(self):
-        logging.getLogger().handlers[0].force_send_all = self.config["force_send_all"]
-        logging.getLogger().handlers[0].tg_level = {
-            "ALL": 0,
-            "DEBUG": 10,
-            "INFO": 20,
-            "WARNING": 30,
-            "ERROR": 40,
-            "CRITICAL": 50,
-            "DISABLE": 50000,
-        }[self.config["tglog_level"]]
-        logging.getLogger().handlers[0].ignore_common = self.config["ignore_common"]
+        client_id = getattr(getattr(self, "_client", None), "tg_id", None)
+        if not client_id:
+            return
+
+        logging.getLogger().handlers[0].set_client_options(
+            client_id,
+            force_send_all=self.config["force_send_all"],
+            tg_level={
+                "ALL": 0,
+                "DEBUG": 10,
+                "INFO": 20,
+                "WARNING": 30,
+                "ERROR": 40,
+                "CRITICAL": 50,
+                "DISABLE": 50000,
+            }[self.config["tglog_level"]],
+            ignore_common=self.config["ignore_common"],
+        )
 
     @loader.command()
     async def clearlogs(self, message: Message):

@@ -10,9 +10,9 @@ import os
 import time
 from datetime import timedelta
 
-import pixelazertl
+import herokutl
 
-parser = pixelazertl.utils.sanitize_parse_mode("html")
+parser = herokutl.utils.sanitize_parse_mode("html")
 logger = logging.getLogger(__name__)
 
 IS_DOCKER = "DOCKER" in os.environ
@@ -156,6 +156,44 @@ def get_ram_usage() -> float:
         return round(mem, 1)
     except Exception:
         return 0
+
+
+def get_ram_usage_system() -> dict:
+    """
+    Get system-wide RAM usage information
+    :return: Dictionary with used, total in MB and percent
+    """
+    try:
+        import psutil
+
+        vm = psutil.virtual_memory()
+        return {
+            "percent": round(vm.percent, 1),
+            "used": round(vm.used / 1024 / 1024),
+            "total": round(vm.total / 1024 / 1024),
+        }
+    except Exception:
+        return {"error": "Failed to get RAM usage"}
+
+
+def get_swap_usage() -> dict:
+    """
+    Get swap usage information
+    :return: Dictionary with used, total in MB and percent, or error string
+    """
+    try:
+        import psutil
+
+        swap = psutil.swap_memory()
+        if swap.total == 0:
+            return {"error": "Swap is not configured on this system"}
+        return {
+            "percent": round(swap.percent, 1),
+            "used": round(swap.used / 1024 / 1024),
+            "total": round(swap.total / 1024 / 1024),
+        }
+    except Exception:
+        return {"error": "Failed to get swap usage"}
 
 
 def get_cpu_usage():

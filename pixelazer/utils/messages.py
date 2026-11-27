@@ -12,9 +12,10 @@ import re
 import typing
 
 import grapheme
-import pixelazertl
-from pixelazertl.tl.custom import Message
-from pixelazertl.tl.types import (
+import herokutl
+from herokutl.errors import RPCError, WebpageMediaEmptyError
+from herokutl.tl.custom import Message
+from herokutl.tl.types import (
     Channel,
     Chat,
     InputDocument,
@@ -41,7 +42,7 @@ emoji_pattern = re.compile(
     flags=re.UNICODE,
 )
 
-parser = pixelazertl.utils.sanitize_parse_mode("html")
+parser = herokutl.utils.sanitize_parse_mode("html")
 logger = logging.getLogger(__name__)
 
 
@@ -131,7 +132,7 @@ def smart_split(
 
     :example:
         >>> utils.smart_split(
-            *pixelazertl.extensions.html.parse(
+            *herokutl.extensions.html.parse(
                 "<b>Hello, world!</b>"
             )
         )
@@ -344,13 +345,54 @@ async def _edit_inline_rich_message(
     return message
 
 
+async def answer_with_media_fallback(message, *args, **kwargs):
+    try:
+        return await answer(message, *args, **kwargs)
+    except RPCError as error:
+        if not isinstance(error, WebpageMediaEmptyError) and getattr(
+            error, "message", None
+        ) not in {"RICH_MESSAGE_PHOTO_NO_MEDIA_FOUND", "EXTERNAL_MEDIA_NOT_SUPPORTED"}:
+            raise
+        rich_message = kwargs.get("rich_message")
+        if rich_message:
+            without_images = re.sub(
+                r"<img\b(?:[^>\"']|\"[^\"]*\"|'[^']*')*>",
+                "",
+                rich_message,
+                flags=re.IGNORECASE,
+            )
+            if without_images == rich_message:
+                raise
+            kwargs["rich_message"] = without_images
+        elif not kwargs.get("file"):
+            raise
+        kwargs.pop("file", None)
+        kwargs.pop("invert_media", None)
+        kwargs["link_preview"] = False
+    return await answer(message, *args, **kwargs)
+
+
+_RICH_HTML_TAG_RE = re.compile(
+    r"<\s*(?:figure|figcaption|table|thead|tbody|tfoot|tr|td|th|details|summary|"
+    r"h[1-6]|hr|ul|ol|li|aside|footer|mark|sub|sup|p(?:\s|>)|"
+    r"tg-(?:button(?:-row)?|map|math(?:-block)?|time|thinking))\b",
+    re.IGNORECASE,
+)
+
+
+def _is_rich_content(value: typing.Any) -> bool:
+    if type(value).__name__ == "RichMessage":
+        return True
+    return isinstance(value, str) and bool(_RICH_HTML_TAG_RE.search(value))
+
+
 async def answer(
     message: Message | InlineCall | InlineMessage,
-    response: str = "",
+    response: typing.Any = "",
     *,
     reply_markup: HerokuReplyMarkup | None = None,
-    rich_message: str | None = None,
-    rich: bool = False,
+    rich_message: typing.Any = None,
+    rich: bool | None = None,
     **kwargs,
 ) -> InlineCall | InlineMessage | Message:
     """
@@ -381,14 +423,25 @@ async def answer(
     if isinstance(message, list) and message:
         message = message[0]
 
-    if rich and rich_message is None:
-        if not isinstance(response, str):
-            raise TypeError("response must be a string when rich=True")
+    if rich_message is None and (
+        rich is True or (rich is None and _is_rich_content(response))
+    ):
+        if rich is True and not isinstance(response, str) and type(response).__name__ != "RichMessage":
+            raise TypeError("response must be a string or RichMessage when rich=True")
         rich_message = response
 
     if rich_message is not None:
+        if type(rich_message).__name__ == "RichMessage" and (
+            isinstance(message, (InlineMessage, InlineCall, BotInlineMessage, BotInlineCall))
+            or reply_markup
+            or not getattr(getattr(message.client, "pixelazer_me", None), "premium", False)
+        ):
+            from .rich import rich_message_to_html
+
+            rich_message = rich_message_to_html(rich_message)
+
         rich_filter = getattr(message, "_pixelazer_grep_rich", None)
-        if callable(rich_filter):
+        if callable(rich_filter) and isinstance(rich_message, str):
             rich_message = rich_filter(rich_message)
 
         if isinstance(
@@ -414,7 +467,7 @@ async def answer(
                 if key in kwargs
             }
             return await inline.form(
-                text=response or "Rich message",
+                text=(response if isinstance(response, str) else "") or "Rich message",
                 message=message if message.out else get_chat_id(message),
                 rich_message=rich_message,
                 reply_markup=inline._normalize_markup(reply_markup)
@@ -480,7 +533,7 @@ async def answer(
         case _ if "reply_to" in kwargs:
             kwargs.pop("reply_to")
 
-    parse_mode = pixelazertl.utils.sanitize_parse_mode(
+    parse_mode = herokutl.utils.sanitize_parse_mode(
         kwargs.pop(
             "parse_mode",
             message.client.parse_mode,

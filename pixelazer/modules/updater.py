@@ -25,12 +25,12 @@ import typing
 
 import aiohttp
 import git
-from git import GitCommandError, Repo
-from pixelazertl.tl.functions.messages import (
+from git import Repo
+from herokutl.tl.functions.messages import (
     GetDialogFiltersRequest,
     UpdateDialogFilterRequest,
 )
-from pixelazertl.tl.types import (
+from herokutl.tl.types import (
     DialogFilter,
     InputBotInlineMessageID,
     InputBotInlineMessageID64,
@@ -91,7 +91,7 @@ class UpdaterMod(loader.Module):
                 True,
                 doc=lambda: self.strings["_cfg_doc_update_security_checks"],
                 validator=loader.validators.Boolean(),
-            )
+            ),
         )
 
     async def _set_autoupdate_state(self, call: BotInlineCall, state: bool):
@@ -291,6 +291,10 @@ class UpdaterMod(loader.Module):
                             self._pending[:6],
                         ),
                         changelog,
+                        diffUrl=f"https://github.com/gardenyab/Pixelazer/compare/{current[:12]}...{self._pending[:12]}",
+                        currentCommmit=current[:6],
+                        updateCommit=self._pending[:6],
+                        commitText=changelog,
                     ),
                     reply_markup=self._markup(),
                 )
@@ -317,43 +321,42 @@ class UpdaterMod(loader.Module):
                     ),
                 )
                 if self.config["autoupdate_security_checks"]:
-                    diff = utils.get_added_lines_by_file(as_string=True)
-                    if diff:
-                        results = await utils.check_m(diff)
-                        if results["unsafe"] or results["unsafe_warn"]:
-                            await self.inline.bot.send_message(
-                                chat_id=self.tg_id,
-                                text=self.strings["unsafe_autoupdate"].format(
-                                    prefix=self.get_prefix(),
-                                    critical="\n".join(
-                                        [
-                                            f"<code>{cmd}</code> - <b>{perm}</b>"
-                                            for cmd, perm in results["critical"].items()
-                                        ]
-                                    )
-                                    or "",
-                                    warns="\n".join(
-                                        [
-                                            f"<code>{cmd}</code> - <b>{perm}</b>"
-                                            for cmd, perm in results["warn"].items()
-                                        ]
-                                    )
-                                    or "",
-                                ),
-                                reply_markup=self.inline.generate_markup(
-                                    [
-                                        {
-                                            "text": self.strings["force_update"],
-                                            "data": "pixelazer/update",
-                                            "style": "danger",
-                                        }
-                                    ]
-                                )
-                            )
-                            self.set("ignore_permanent", self.get_latest())
-                            return
-            
-                await self.invoke("update", "-f -s", peer=self.inline.bot_username)
+                    results = await self._scan_pending_update()
+                    if results["unsafe"] or results["unsafe_warn"]:
+                        critical, warns = utils.format_scan_report(results)
+                        await self.inline.bot.send_message(
+                            chat_id=self.tg_id,
+                            text=self.strings["unsafe_autoupdate"].format(
+                                prefix=self.get_prefix(),
+                                critical=critical or "—",
+                                warns=warns or "—",
+                            ),
+                            reply_markup=self.inline.generate_markup(
+                                [
+                                    {
+                                        "text": self.strings["force_update"],
+                                        "data": (
+                                            "pixelazer/update_confirm"
+                                            if results["unsafe"]
+                                            else "pixelazer/update"
+                                        ),
+                                        "style": "danger",
+                                    }
+                                ]
+                            ),
+                        )
+                        self.set("ignore_permanent", self.get_latest())
+                        return
+
+                await self.invoke("update", "-f", peer=self.inline.bot_username)
+
+    async def _scan_pending_update(self) -> dict:
+        repo_path = os.path.dirname(utils.get_base_dir())
+        return await asyncio.to_thread(
+            utils.scan_git_update,
+            repo_path,
+            f"origin/{version.branch}",
+        )
 
     async def _delete_all_upd_messages(self):
         for client in self.allclients:
@@ -369,12 +372,38 @@ class UpdaterMod(loader.Module):
         if NO_GIT:
             await call.answer("Git disabled via --no-git.", show_alert=True)
             return
-        if call.data not in {"pixelazer/update", "pixelazer/ignore_upd"}:
+        if call.data not in {
+            "pixelazer/update",
+            "pixelazer/update_confirm",
+            "pixelazer/ignore_upd",
+        }:
             return
 
         if call.data == "pixelazer/ignore_upd":
             self.set("ignore_permanent", self.get_latest())
             await self.inline.bot(call.answer(self.strings["latest_disabled"]))
+            return
+
+        if call.data == "pixelazer/update_confirm":
+            msg_text = (
+                getattr(getattr(call, "message", None), "text", None)
+                or getattr(getattr(call, "message", None), "caption", None)
+                or ""
+            )
+            await self.inline.bot.edit_message_text(
+                chat_id=call.message.chat.id,
+                message_id=call.message.message_id,
+                text=msg_text + self.strings["force_update_confirm_note"],
+                reply_markup=self.inline.generate_markup(
+                    [
+                        {
+                            "text": self.strings["force_update_confirm_btn"],
+                            "data": "pixelazer/update",
+                            "style": "danger",
+                        }
+                    ]
+                ),
+            )
             return
 
         await self._delete_all_upd_messages()
@@ -601,9 +630,36 @@ class UpdaterMod(loader.Module):
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             logger.exception("Req install failed")
 
+    async def _inline_force_update(
+        self,
+        call: InlineCall,
+        remaining_confirmations: int = 1,
+        report_text: str = "",
+    ):
+        if remaining_confirmations > 1:
+            await call.edit(
+                report_text + self.strings["force_update_confirm_note"],
+                reply_markup=[
+                    {
+                        "text": self.strings["force_update_confirm_btn"],
+                        "callback": self._inline_force_update,
+                        "args": (remaining_confirmations - 1, report_text),
+                        "style": "danger",
+                    },
+                    {
+                        "text": self.strings["cancel"],
+                        "action": "close",
+                        "style": "primary",
+                    },
+                ],
+            )
+            return
+
+        await self.inline_update(call)
+
     @loader.command()
     async def update(self, message: Message):
-        """update <-f> <-s> - `-f` force update, `-s` for security check"""
+        """update <-f> <-s> - `-f` force update, `-s` force security check"""
         if NO_GIT:
             await utils.answer(
                 message,
@@ -611,45 +667,48 @@ class UpdaterMod(loader.Module):
             )
             return
         try:
-            args = utils.get_args_raw(message)
+            args = utils.get_args(message)
             current = utils.get_git_hash() or ""
+            force = "-f" in args
 
-            security_checks = ("-s" not in args and self.config["update_security_checks"]) or ("-s" in args)
-
-            if security_checks:
-                diff = utils.get_added_lines_by_file(as_string=True)
-                if diff:
-                    results = await utils.check_m(diff)
-                    if results["unsafe"] or results["unsafe_warn"]:
-                        await utils.answer(
-                            message=message,
-                            response=self.strings["unsafe_update"].format(
-                                critical="\n".join(
-                                    [
-                                        f"<code>{cmd}</code> - <b>{perm}</b>"
-                                        for cmd, perm in results["critical"].items()
-                                    ]
-                                )
-                                or "",
-                                warns="\n".join(
-                                    [
-                                        f"<code>{cmd}</code> - <b>{perm}</b>"
-                                        for cmd, perm in results["warn"].items()
-                                    ]
-                                )
-                                or "",
-                            ),
-                        )
+            if not force and ("-s" in args or self.config["update_security_checks"]):
+                results = await self._scan_pending_update()
+                if results["unsafe"] or results["unsafe_warn"]:
+                    critical, warns = utils.format_scan_report(results)
+                    text = self.strings["unsafe_update"].format(
+                        critical=critical or "—",
+                        warns=warns or "—",
+                    )
+                    confirmations = 2 if results["unsafe"] else 1
+                    if self.inline.init_complete and await self.inline.form(
+                        message=message,
+                        text=text,
+                        reply_markup=[
+                            {
+                                "text": self.strings["force_update"],
+                                "callback": self._inline_force_update,
+                                "args": (confirmations, text),
+                                "style": "danger",
+                            },
+                            {
+                                "text": self.strings["cancel"],
+                                "action": "close",
+                                "style": "primary",
+                            },
+                        ],
+                    ):
                         return
+                    await utils.answer(message, text)
+                    return
 
             with git.Repo() as repo:
                 upcoming = next(
                     repo.iter_commits(f"origin/{version.branch}", max_count=1)
                 ).hexsha
             if (
-                "-f" in args
-                or not self.inline.init_complete
-                or not await self.inline.form(
+                not force
+                and self.inline.init_complete
+                and await self.inline.form(
                     message=message,
                     text=(
                         self.strings["update_confirm"].format(
@@ -672,10 +731,10 @@ class UpdaterMod(loader.Module):
                     ],
                 )
             ):
-                raise
-        except Exception as e:
-            print(e)
-            await self.inline_update(message)
+                return
+        except Exception:
+            logger.debug("Update confirmation unavailable", exc_info=True)
+        await self.inline_update(message)
 
     @loader.command()
     async def autoupdate(self, message: Message):
@@ -693,33 +752,24 @@ class UpdaterMod(loader.Module):
         msg_obj: InlineCall | Message,
         hard: bool = False,
     ):
-        # We don't really care about asyncio at this point, as we are shutting down
-        if hard:
-            os.system(f"cd {utils.get_base_dir()} && cd .. && git reset --hard HEAD")
-
+        if NO_GIT:
+            logger.warning("Git disabled via --no-git; update skipped")
+            return
         try:
             with contextlib.suppress(Exception):
                 msg_obj = await utils.answer(msg_obj, self.strings["downloading"])
 
-            try:
-                req_update = await self.download_common()
-            except TimeoutError:
-                logger.exception("Timed out while fetching updates from git remote")
-                return
+            req_update = await self.download_common()
 
             with contextlib.suppress(Exception):
                 msg_obj = await utils.answer(msg_obj, self.strings["installing"])
 
             if req_update:
-                self.req_common()
+                await asyncio.to_thread(self.req_common)
 
             await self.restart_common(msg_obj)
-        except GitCommandError:
-            if not hard:
-                await self.inline_update(msg_obj, True)
-                return
-
-            logger.critical("Got update loop. Update manually via .terminal")
+        except Exception:
+            logger.exception("Update failed")
 
     @loader.command()
     async def source(self, message: Message):
@@ -769,6 +819,7 @@ class UpdaterMod(loader.Module):
 
             self.set("do_not_create", True)
 
+    async def inline_ready(self):
         if not self.config["autoupdate"] and not self.get("autoupdate_answered", False):
             await self.inline.bot.send_photo(
                 self.tg_id,

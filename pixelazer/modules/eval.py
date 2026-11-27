@@ -12,7 +12,9 @@
 
 import contextlib
 import itertools
+import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,14 +23,17 @@ import typing
 from io import StringIO
 from types import ModuleType
 
-import pixelazertl
-from pixelazertl.errors.rpcerrorlist import MessageIdInvalidError
-from pixelazertl.sessions import StringSession
-from pixelazertl.tl.types import Message
+import herokutl
+from herokutl.errors.rpcerrorlist import MessageIdInvalidError
+from herokutl.sessions import StringSession
+from herokutl.tl.types import Message
 from meval import meval
 
 from .. import loader, main, utils
 from ..log import HerokuException
+from .._internal import redact
+
+logger = logging.getLogger(__name__)
 
 
 @loader.tds
@@ -64,14 +69,30 @@ class Evaluator(loader.Module):
         args = utils.get_args_raw(message)
         reply = await message.get_reply_message()
 
+        skip_output = False
+        if match := re.match(r"^(?:-so|--skip-output)(?:\s+|$)", args):
+            skip_output = True
+            args = args[match.end() :]
+
         if not args and reply and reply.text:
             args = reply.message
 
-        skip_output = args.startswith(("-so ", "--skip-output "))
-        if skip_output:
-            args = args.split(" ", 1)[1]
+        shown = None
+        if not args:
+            for src in (message, reply):
+                if src and src.file:
+                    try:
+                        args = (await src.download_media(bytes)).decode()
+                    except UnicodeDecodeError:
+                        logger.warning("File can't be decoded to execute code")
+                        shown = "# File can't be decoded to execute code"
+                    else:
+                        if len(args) > 500:
+                            shown = "# Code from file..."
+                    break
 
         args = args.replace("\xa0", "\x20")
+        shown = shown or args
 
         real_db = self.db
         self.db = self._SecureDB(real_db)
@@ -97,7 +118,7 @@ class Evaluator(loader.Module):
                 self.strings["err"].format(
                     "4985626654563894116",
                     "python",
-                    utils.escape_html(args),
+                    utils.escape_html(self.censor(shown)),
                     "error",
                     self.censor(
                         "\n".join(item.full_stack.splitlines()[:-1])
@@ -135,7 +156,7 @@ class Evaluator(loader.Module):
                 self.strings["eval_py"].format(
                     "4985626654563894116",
                     "python",
-                    utils.escape_html(args),
+                    utils.escape_html(self.censor(shown)),
                 )
                 + (
                     self.strings["eval_result"].format(
@@ -443,6 +464,7 @@ class Evaluator(loader.Module):
             )
 
     def censor(self, ret: str) -> str:
+        ret = redact(ret)
         ret = ret.replace(str(self._client.pixelazer_me.phone), "&lt;phone&gt;")
 
         if redis := os.environ.get("REDIS_URL") or main.get_config_key("redis_uri"):
@@ -457,7 +479,7 @@ class Evaluator(loader.Module):
                 f'{btoken.split(":")[0]}:{"*" * 26}',
             )
 
-        if htoken := self.lookup("LoaderMod").get("token", False):
+        if (lm := self.lookup("LoaderMod")) and (htoken := lm.get("token", False)):
             ret = ret.replace(htoken, f'eugeo_{"*" * 26}')
 
         ret = ret.replace(
@@ -476,9 +498,9 @@ class Evaluator(loader.Module):
             "r": reply,
             "event": message,
             "chat": message.to_id,
-            "pixelazertl": pixelazertl,
-            "telethon": pixelazertl,
-            "hikkatl": pixelazertl,
+            "herokutl": herokutl,
+            "telethon": herokutl,
+            "hikkatl": herokutl,
             "utils": utils,
             "main": main,
             "loader": loader,
@@ -487,8 +509,8 @@ class Evaluator(loader.Module):
             "lookup": self.lookup,
             "self": self,
             "db": self.db,
-            **self.get_sub(pixelazertl.tl.functions),
-            **self.get_sub(pixelazertl.tl.types),
+            **self.get_sub(herokutl.tl.functions),
+            **self.get_sub(herokutl.tl.types),
         }
 
     def get_sub(self, obj: typing.Any, _depth: int = 1) -> dict:
@@ -511,7 +533,7 @@ class Evaluator(loader.Module):
                             and isinstance(x[1], ModuleType)
                             and x[1] != obj
                             and x[1].__package__.rsplit(".", _depth)[0]
-                            == "pixelazertl.tl",
+                            == "herokutl.tl",
                             obj.__dict__.items(),
                         )
                     ]

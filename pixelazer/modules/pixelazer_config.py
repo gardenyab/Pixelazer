@@ -17,8 +17,8 @@ import functools
 import typing
 from math import ceil
 
-from pixelazertl.tl.types import Message
-from pixelazertl.extensions import html
+from herokutl.tl.types import Message
+from herokutl.extensions import html
 
 from .. import loader, translations, utils
 from ..inline.types import InlineCall
@@ -1869,9 +1869,6 @@ Error: {}</b>""",
 
         await self.inline__choose_category(message)
 
+    @loader.command(aliases=["cfg", "fcfg"])
     async def configcmd(self, message: Message):
-        await self._configcmd_impl(message)
-
-    @loader.command(alias="fcfg")
-    async def cfgcmd(self, message: Message):
         await self._configcmd_impl(message)

@@ -95,6 +95,10 @@ pixelazer_security:
   _cmd_doc_newsgroup: "<name> - Create new security group"
   _cmd_doc_sgroupadd: "<name> [user or reply] - Add user to security group"
   _cmd_doc_sgroupdel: "<name> [user or reply] - Remove user from security group"
+  owner_exists: "<tg-emoji emoji-id=\"5872988737826197458\">⛔</tg-emoji> <b>Cannot add: <a href=\"tg://user?id={}\">{}</a> is already an owner.</b>"
+  owner_prefix: "<tg-emoji emoji-id=5873204392429096339>⌨</tg-emoji> <b>Personal prefix:</b> <code>{}</code>"
+  owneradd_usage: "<tg-emoji emoji-id=5870609858520158157>ℹ</tg-emoji> <b>Usage:</b> <code>owneradd [user or reply] [-f] [-n] [-p prefix]...</code>"
+  owner_prefix_invalid: "<tg-emoji emoji-id=5121063440311386962>❌</tg-emoji> <b>Each prefix must be one character without whitespace, except s; enable nonstandard prefixes for longer values.</b>"
 
 pixelazer_plugin_security:
   name: "PluginSecurity"
@@ -228,6 +232,10 @@ terminal:
   inline_hint_desc: "Start typing a command"
 
   exec_error: "<tg-emoji emoji-id=5210952531676504517>🚫</tg-emoji> <b>Execution error:</b>\n<code>{}</code>"
+  btn_input_password: "input password"
+  sudo_password_input: "Submit sudo password"
+  sudo_password_required: "<b>sudo: password required.</b>"
+  sudo_password_retry: "<b>sudo: enter the password again.</b>"
 pixelazer_web:
   host_denied: "<tg-emoji emoji-id=6037254263187443802>💬</tg-emoji> Session addition commands are not available on your hosting, please contact your hosting administration."
   btn_yes: "🚸 Confirm anyway"
@@ -384,7 +392,7 @@ settings:
   aliases_cleared: "<tg-emoji emoji-id=5197474765387864959>👍</tg-emoji> <b>All aliases removed</b>."
   no_alias: "<tg-emoji emoji-id=5210952531676504517>🚫</tg-emoji> <b>Alias</b> <code>{}</code> <b>does not exist</b>"
   db_cleared: "<tg-emoji emoji-id=5197474765387864959>👍</tg-emoji> <b>Database cleared</b>"
-  pixelazer: "{} <b>{}.{}.{}</b> <i>{}</i>\n\n<b><tg-emoji emoji-id=5289608677244811430>📁</tg-emoji> <b>pixelazer-tl:</b> <i>{}</i>\n\n<tg-emoji emoji-id=5228879218363872764>⌨</tg-emoji> <b>Developers: <a href=\"t.me/GardenYabits\">@GardenYab</a>"
+  pixelazer: "{} <b>{}.{}.{}</b> <i>{}</i>\n\n<b><tg-emoji emoji-id=5289608677244811430>📁</tg-emoji> <b>herokutl:</b> <i>{}</i>\n\n<tg-emoji emoji-id=5228879218363872764>⌨</tg-emoji> <b>Developers: <a href=\"t.me/GardenYabits\">@GardenYab</a>"
   confirm_cleardb: "⚠️ <b>Are you sure, that you want to clear database?</b>"
   cleardb_confirm: "🗑 Clear database"
   cancel: "🚫 Cancel"
@@ -412,7 +420,12 @@ settings:
   _cmd_doc_clearmodule: "<module> - Clear all database entries for a module"
   _cmd_doc_unblacklist: "<chat_id> - Unblacklist the bot from operating somewhere"
   _cmd_doc_unblacklistuser: "[user_id] - Allow this user to run permitted commands"
-  _cfg_nonstandart_prefixes: "Allow non-standart prefixes like flags or more than one symbol"
+  _cfg_nonstandart_prefixes: "Allow non-standard prefixes like premium emojis or multi-symbol prefixes"
+  _cfg_rich_mode: "Show Pixelazer as a Rich message."
+  _cfg_alias_emoji: "just emoji in .aliases"
+  _cfg_keep_message_state: "Remember messages with commands to tell a reaction from an edit. If disabled, any update of a message with reactions is ignored"
+  universal: "🌐 Universal"
+  universal_install: "🌐 <b>Universal installer</b> (Linux, WSL, UserLAnd): installs everything needed and starts Pixelazer with one command:\n<pre><code class=\"language-bash\">curl -fsSL https://raw.githubusercontent.com/gardenyab/Pixelazer/master/install.sh | bash</code></pre>\n<i>The same command run again will just start the installed Pixelazer. For root, add</i> <code>-s -- --root</code>"
   _cls_doc: "Control core userbot settings"
 
   cmd404: <tg-emoji emoji-id=5469791106591890404>🪄</tg-emoji> <b>Command not found</b>
@@ -588,7 +601,7 @@ updater:
   _cmd_doc_update: "Downloads userbot updates"
   _cmd_doc_rollback: "Rollbacks userbot updates"
   _cls_doc: "Updates itself, tracks latest Pixelazer releases, and notifies you, if update is required"
-  update_required: "<tg-emoji emoji-id=5361979468887893611>🆕</tg-emoji> <b>Pixelazer Update available!</b>\n\nNew Pixelazer version released.\n🔮 <b>Pixelazer <s>{}</s> -> {}</b>\n\n{}"
+  update_required: "<tg-emoji emoji-id=5222472119295684375>🎶</tg-emoji> New Pixelazer update! <a href=\"{diffUrl}\">diff</a>\n<blockquote>{currentCommmit} -&gt; {updateCommit}</blockquote>\n\nUpdate changelog:\n<blockquote>{commitText}</blockquote>"
   more: "\n<i><b>🎥 And {} more...</b></i>"
   _cfg_doc_disable_notifications: "Disable update notifications"
   latest_disabled: "Notifications about the latest update have been suppressed"
@@ -612,6 +625,8 @@ updater:
     {critical}
     {warns}</blockquote>
   force_update: "🔄 Force update"
+  force_update_confirm_btn: "‼️ Yes, I'm sure — update"
+  force_update_confirm_note: "\n\n<b>⚠️ Critical threats detected! Press again to confirm updating.</b>"
   _cfg_doc_autoupdate_security_checks: "Use security checks when auto-updating"
   _cfg_doc_update_security_checks: "Use security checks when updating"
 api_protection:
@@ -660,6 +675,11 @@ help:
   banner_url_doc: "Banner for .help, example https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_help.png"
   media_quote_doc: "Quote a banner in help"
   invert_media_doc: "Invert banner"
+  _cfg_rich_mode: "Show help as a Rich message."
+  rich_commands: "Commands"
+  rich_placeholders: "Placeholders"
+  rich_core: "Core modules"
+  rich_modules: "Third-party modules"
 
 pixelazer_info:
   info_message: "{}\n<blockquote>┌\n├  【<tg-emoji emoji-id=5883964170268840032>👤</tg-emoji>】 <b>𝙾𝚠𝚗𝚎𝚛</b>: {me}\n├  【<tg-emoji emoji-id=5931415565955503486>🤖</tg-emoji>】 <b>𝚅𝚎𝚛𝚜𝚒𝚘𝚗</b>: {version}\n└</blockquote>\n<blockquote>┌\n├  【<tg-emoji emoji-id=5778335621491723621>📷</tg-emoji>】 <b>𝙿𝚛𝚎𝚏𝚒𝚡</b>: {prefix}⠀ ⠀ \n├  【<tg-emoji emoji-id=5843799474362652262>🔄</tg-emoji>】 <b>𝚄𝚙𝚝𝚒𝚖𝚎</b>: {uptime}\n├  【<tg-emoji emoji-id=5879770735999717115>👤</tg-emoji>】 <b>𝙱𝚛𝚊𝚗𝚌𝚑</b>: {branch}\n└</blockquote>\n<blockquote>┌\n├  【<tg-emoji emoji-id=5775887550262546277>❗️</tg-emoji>】 <b>𝙲𝙿𝚄</b>: {cpu_usage}\n├  【<tg-emoji emoji-id=5931409969613116639>🛡</tg-emoji>】 <b>𝚁𝙰𝙼</b>: {ram_usage}\n├  【<tg-emoji emoji-id=5931472654660800739>📊</tg-emoji>】 <b>𝙿𝚒𝚗𝚐</b>: {ping}\n└</blockquote>\n<blockquote>┌\n├  【<tg-emoji emoji-id=5926783847453692661>🛡</tg-emoji>】 <b>𝚄𝚙𝚍𝚊𝚝𝚎</b>: {upd}\n├  【<tg-emoji emoji-id=5931415565955503486>🤖</tg-emoji>】 <b>𝙷𝚘𝚜𝚝</b>: {platform}\n├  【<tg-emoji emoji-id=5819078828017849357>🤖</tg-emoji>】 <b>𝙾𝚂</b>: {os}\n├  【<tg-emoji emoji-id=5819078828017849357>🤖</tg-emoji>】 <b>𝙿𝚢𝚝𝚑𝚘𝚗 𝚅𝚎𝚛𝚜𝚒𝚘𝚗</b>: {python_ver}\n└</blockquote>"
@@ -787,6 +807,9 @@ loader:
     {critical}
     {warns}</blockquote>
   use_converter_doc: "Use converter for installing modules that are not supported by Pixelazer (Heroku > Pixelazer)"
+  force_load_btn: "⚠️ Load anyway"
+  force_load_confirm_btn: "‼️ Yes, I'm sure — load it"
+  force_load_confirm_note: "\n\n<b>⚠️ Critical threats detected! Press again to confirm loading.</b>"
 
 loader_restrictor:
   name: "LoaderRestrictor"
@@ -881,6 +904,8 @@ translate:
   _cls_doc: "Translates text (obviously)"
   only_text: "Only translated text in .tr"
   provider: "Translation provider to use"
+  _cfg_only_text: "Only translated text in .tr"
+  _cfg_provider: "Translation provider to use"
 
 quickstart:
   name: "Quickstart"
@@ -958,3 +983,10 @@ pixelazer_ping:
   suspended: "<tg-emoji emoji-id=5452023368054216810>🥶</tg-emoji> <b>Bot frozen for <code>{}</code> <b>seconds</b>"
   no_text: "<tg-emoji emoji-id=5350626912546865231>‼️</tg-emoji> <b>No text provided</b>"
   ping_set: "<tg-emoji emoji-id=5436040291507247633>🎉</tg-emoji> <b>Ping text updated successfully!</b>"
+
+command_conflicts:
+  choose: "<tg-emoji emoji-id=5870982283724328568>⚙</tg-emoji> Choose module for <code>{}</code>:"
+  denied: "Only the command sender can choose."
+  used: "Command already selected."
+  unavailable: "<tg-emoji emoji-id=5870657884844462243>❌</tg-emoji> Command is no longer available."
+  failed: "<tg-emoji emoji-id=5870931487146119264>❗</tg-emoji> Couldn't show module picker. Check the inline bot."

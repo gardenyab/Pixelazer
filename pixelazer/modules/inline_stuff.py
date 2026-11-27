@@ -14,7 +14,7 @@ import re
 import string
 import random
 
-from pixelazertl.tl.types import Message
+from herokutl.tl.types import Message
 
 from .. import loader, utils
 from ..inline.types import BotInlineMessage, InlineCall
@@ -109,6 +109,7 @@ class InlineStuff(loader.Module):
             await utils.answer(message, self.strings["token_invalid"])
             return
         self._db.set("pixelazer.inline", "bot_token", args)
+        self._db.set("pixelazer.inline", "needs_inline_setup", True)
         await utils.answer(message, self.strings["bot_updated"])
 
     async def bot_watcher(self, message: BotInlineMessage):
@@ -188,3 +189,4 @@ class InlineStuff(loader.Module):
     async def reset_prefix(self, call: InlineCall, message):
         await message.answer(self.strings["prefix_reset"])
         self.db.set("pixelazer.main", "command_prefix", ".")
+        self.db.set("pixelazer.main", "command_prefix_aliases", [])

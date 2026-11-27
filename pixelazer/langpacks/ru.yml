@@ -94,7 +94,11 @@ pixelazer_security:
   name: GoyrokuSecurity
   cancel_btn: 🚫 Отмена
   confirm_btn: 👑 Подтвердить
-  li: <tg-emoji emoji-id=4974307891025543730>▫️</tg-emoji> <b><a href="tg://user?id={}">{}</a></b>
+  li: '<tg-emoji emoji-id=4974307891025543730>▫️</tg-emoji> <b><a href="{}">{}</a></b>'
+  owner_exists: "<tg-emoji emoji-id=\"5872988737826197458\">⛔</tg-emoji> <b>Невозможно добавить: <a href=\"tg://user?id={}\">{}</a> уже является владельцем.</b>"
+  owner_prefix: "<tg-emoji emoji-id=5873204392429096339>⌨</tg-emoji> <b>Личный префикс:</b> <code>{}</code>"
+  owneradd_usage: "<tg-emoji emoji-id=5870609858520158157>ℹ</tg-emoji> <b>Использование:</b> <code>owneradd [пользователь или ответ] [-f] [-n] [-p префикс]...</code>"
+  owner_prefix_invalid: "<tg-emoji emoji-id=5121063440311386962>❌</tg-emoji> <b>Префикс должен быть одним символом без пробелов, кроме s; для длинных префиксов включите нестандартные префиксы.</b>"
 pixelazer_settings:
   watchers: "<tg-emoji emoji-id=5424885441100782420>👀</tg-emoji> <b>Смотрители:</b>\n\n<blockquote expandable><b>{}</b></blockquote>"
   mod404: "<tg-emoji emoji-id=5210952531676504517>🚫</tg-emoji> <b>Смотритель {} не найден</b>"
@@ -188,6 +192,10 @@ terminal:
   name: Terminal
   _cls_doc: Запуск shell-команд
   exec_error: "<tg-emoji emoji-id=5210952531676504517>🚫</tg-emoji> <b>Ошибка выполнения:</b>\n<code>{}</code>"
+  btn_input_password: "ввести пароль"
+  sudo_password_input: "Введите пароль sudo"
+  sudo_password_required: "<b>sudo: требуется пароль.</b>"
+  sudo_password_retry: "<b>sudo: введите пароль ещё раз.</b>"
 pixelazer_web:
   host_denied: "<tg-emoji emoji-id=6037254263187443802>💬</tg-emoji> Команды добавления сессий не доступны на вашем хостинге, свяжитесь с администрацией вашего хостинга."
   btn_yes: "🚸 Все равно подтвердить"
@@ -339,7 +347,7 @@ settings:
   aliases_cleared: "<tg-emoji emoji-id=5197474765387864959>👍</tg-emoji> <b>Все алиасы удалены</b>."
   no_alias: "<tg-emoji emoji-id=5210952531676504517>🚫</tg-emoji> <b>Алиас</b> <code>{}</code> <b>не существует</b>"
   db_cleared: "<tg-emoji emoji-id=5197474765387864959>👍</tg-emoji> <b>База очищена</b>"
-  pixelazer: "{} <b>{}.{}.{}</b> <i>{}</i>\n\n<b><tg-emoji emoji-id=5289608677244811430>📁</tg-emoji> <b>pixelazer-tl:</b> <i>{}</i>\n\n<tg-emoji emoji-id=5228879218363872764>⌨</tg-emoji> <b>Developers: <a href=\"t.me/GardenYabits\">@GardenYab</a>"
+  pixelazer: "{} <b>{}.{}.{}</b> <i>{}</i>\n\n<b><tg-emoji emoji-id=5289608677244811430>📁</tg-emoji> <b>herokutl:</b> <i>{}</i>\n\n<tg-emoji emoji-id=5228879218363872764>⌨</tg-emoji> <b>Developers: <a href=\"t.me/GardenYabits\">@GardenYab</a>"
   _cls_doc: "Управление базовыми настройками юзербота"
   confirm_cleardb: "⚠️ <b>Вы уверены, что хотите сбросить базу данных?</b>"
   cleardb_confirm: "🗑 Очистить базу"
@@ -368,6 +376,12 @@ settings:
   _cmd_doc_clearmodule: "<модуль> - Очистить все записи базы данных для модуля"
   _cmd_doc_unblacklist: "[чат] - Включить бота где-либо"
   _cmd_doc_unblacklistuser: "[пользователь] - Разрешить пользователю выполнять команды"
+  _cfg_nonstandart_prefixes: "Разрешить нестандартные префиксы (премиум-эмодзи или несколько символов)"
+  _cfg_rich_mode: "Показывать Pixelazer как Rich-сообщение."
+  _cfg_alias_emoji: "Эмодзи в .aliases"
+  _cfg_keep_message_state: "Запоминать сообщения с командами, чтобы отличать реакцию от редактирования. Если выключено, любое обновление сообщения с реакциями игнорируется"
+  universal: "🌐 Универсальный"
+  universal_install: "🌐 <b>Универсальный установщик</b> (Linux, WSL, UserLAnd): устанавливает всё необходимое и запускает Pixelazer одной командой:\n<pre><code class=\"language-bash\">curl -fsSL https://raw.githubusercontent.com/gardenyab/Pixelazer/master/install.sh | bash</code></pre>\n<i>Повторный запуск этой же команды просто запустит установленный Pixelazer. Для root добавьте</i> <code>-s -- --root</code>"
 
   name: Settings
   cmd404: <tg-emoji emoji-id=5469791106591890404>🪄</tg-emoji> <b>Команда не найдена</b>
@@ -535,7 +549,7 @@ updater:
   autoupdate_on: "🎆 Автоматические обновления <b>были включены!\nПриятного использования!</b>"
   autoupdate_off: "❌ Автоматические обновления <b>были выключены!</b>\nЧтобы их включить используйте команду <code>{prefix}autoupdate</code>"
   announcement: "<b>📢Объявление:</b>\n\n<blockquote>{}</blockquote>"
-  update_required: "<tg-emoji emoji-id=5361979468887893611>🆕</tg-emoji> <b>Новое обновление Pixelazer!</b>\n\nВыпущена новая версия Pixelazer.\n🔮 <b>Pixelazer <s>{}</s> -> {}</b>\n\n{}"
+  update_required: "<tg-emoji emoji-id=5222472119295684375>🎶</tg-emoji> New Pixelazer update! <a href=\"{diffUrl}\">diff</a>\n<blockquote>{currentCommmit} -&gt; {updateCommit}</blockquote>\n\nUpdate changelog:\n<blockquote>{commitText}</blockquote>"
   update: "🔄 Обновить"
   ignore: "🚫 Игнорировать"
   more: "\n<i><b>🎥 И еще {}...</b></i>"
@@ -566,6 +580,8 @@ updater:
     {critical}
     {warns}</blockquote>
   force_update: "🔄 Все равно обновить"
+  force_update_confirm_btn: "‼️ Да, я уверен — обновить"
+  force_update_confirm_note: "\n\n<b>⚠️ Обнаружены критические угрозы! Нажмите ещё раз для подтверждения обновления.</b>"
 
 pixelazer_plugin_security:
   name: "PluginSecurity"
@@ -630,6 +646,11 @@ help:
   banner_url_doc: "Баннер для .help, пример https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_help.png"
   media_quote_doc: "Показывать ли фотографии в виде цитаты"
   invert_media_doc: "Показывать ли фотографии в инвертированном виде"
+  _cfg_rich_mode: "Показывать help как Rich-сообщение."
+  rich_commands: "Команды"
+  rich_placeholders: "Плейсхолдеры"
+  rich_core: "Встроенные модули"
+  rich_modules: "Сторонние модули"
   name: Help
 
 pixelazer_info:
@@ -759,6 +780,9 @@ loader:
     {critical}
     {warns}</blockquote>
   use_converter_doc: "Использовать конвертер для установки модуля, если он не поддерживается Pixelazer (Heroku > Pixelazer)"
+  force_load_btn: "⚠️ Все равно загрузить"
+  force_load_confirm_btn: "‼️ Да, я уверен — загрузить"
+  force_load_confirm_note: "\n\n<b>⚠️ Обнаружены критические угрозы! Нажмите ещё раз для подтверждения загрузки.</b>"
 
 loader_restrictor:
   q1: "На что способен любой модуль, который вы устанавливаете?"
@@ -851,6 +875,8 @@ translate:
   _cmd_doc_tr: "[язык] [текст] - Перевести текст"
   only_text: "Только переведенный текст в .tr"
   provider: "Провайдер перевода для использования"
+  _cfg_only_text: "Только переведённый текст в .tr"
+  _cfg_provider: "Используемый провайдер перевода"
   name: Translator
 
 quickstart:
@@ -929,3 +955,10 @@ pixelazer_ping:
   suspended: "<tg-emoji emoji-id=5452023368054216810>🥶</tg-emoji> <b>Бот заморожен на <code>{}</code> <b>секунд</b>"
   no_text: "<tg-emoji emoji-id=5350626912546865231>‼️</tg-emoji> <b>Не указан текст</b>"
   ping_set: "<tg-emoji emoji-id=5436040291507247633>🎉</tg-emoji> <b>Текст пинга обновлен!</b>"
+
+command_conflicts:
+  choose: "<tg-emoji emoji-id=5870982283724328568>⚙</tg-emoji> Выбери модуль для <code>{}</code>:"
+  denied: "Выбирать может только автор команды."
+  used: "Команда уже выбрана."
+  unavailable: "<tg-emoji emoji-id=5870657884844462243>❌</tg-emoji> Команда больше недоступна."
+  failed: "<tg-emoji emoji-id=5870931487146119264>❗</tg-emoji> Не удалось показать выбор модуля. Проверь инлайн-бота."

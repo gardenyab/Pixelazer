@@ -27,10 +27,13 @@ except ImportError as e:
 
 
 import typing
+from pathlib import Path
 
-from pixelazertl.tl.types import Message, User
+from herokutl.tl.functions.channels import EditTitleRequest
+from herokutl.tl.types import Message, User
 
 from . import main, utils
+from ._internal import private_write, register_secrets
 from .pointers import (
     BaseSerializingMiddlewareDict,
     BaseSerializingMiddlewareList,
@@ -128,6 +131,10 @@ class Database(dict):
         if existing_channel_id:
             try:
                 content_channel = await self._client.get_entity(existing_channel_id)
+                if not await utils.is_private_asset_channel(
+                    self._client, content_channel, allow_participants=True
+                ):
+                    raise PermissionError("Unsafe content channel")
                 logger.debug(
                     "Found existing content channel with ID %s in database",
                     existing_channel_id,
@@ -141,7 +148,12 @@ class Database(dict):
 
         if not content_channel:
             async for dialog in self._client.iter_dialogs():
-                if dialog.title and "pixelazer-userbot" in dialog.title.lower():
+                if (
+                    dialog.title in {"pixelazer-ub", "pixelazer-userbot"}
+                    and await utils.is_private_asset_channel(
+                        self._client, dialog.entity, allow_participants=True
+                    )
+                ):
                     content_channel = dialog.entity
                     logger.debug(
                         "Found existing channel '%s' with ID %s",
@@ -151,19 +163,43 @@ class Database(dict):
                     self.set("pixelazer.forums", "channel_id", int(dialog.entity.id))
                     break
 
+        avatar_path = Path(__file__).resolve().parents[1] / "assets" / "pixelazer_chats.png"
+        avatar_data = avatar_path.read_bytes() if avatar_path.is_file() else (
+            "https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_chats.png"
+        )
+
         if not content_channel:
             content_channel, _ = await utils.asset_channel(
                 client=self._client,
-                title="pixelazer-userbot",
+                title="pixelazer-ub",
                 description="🍓 Content related to Pixelazer will be here",
                 silent=True,
                 invite_bot=True,
-                avatar="https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_chats.png",
+                avatar=avatar_data,
                 forum=True,
                 hide_general=True,
                 _folder="pixelazer",
+                allow_participants=True,
             )
             self.set("pixelazer.forums", "channel_id", int(content_channel.id))
+            self.set("pixelazer.forums", "chat_migrated", True)
+        elif not self.get("pixelazer.forums", "chat_migrated", False):
+            try:
+                if getattr(content_channel, "title", None) != "pixelazer-ub":
+                    await self._client(
+                        EditTitleRequest(
+                            channel=content_channel,
+                            title="pixelazer-ub",
+                        )
+                    )
+                    forums_cache = dict(self.get("pixelazer.forums", "forums_cache", {}))
+                    if "pixelazer-userbot" in forums_cache and "pixelazer-ub" not in forums_cache:
+                        forums_cache["pixelazer-ub"] = forums_cache.pop("pixelazer-userbot")
+                        self.set("pixelazer.forums", "forums_cache", forums_cache)
+                await utils.set_avatar(self._client, content_channel, avatar_data)
+                self.set("pixelazer.forums", "chat_migrated", True)
+            except Exception:
+                logger.debug("Failed to migrate content channel profile", exc_info=True)
 
         return content_channel
 
@@ -201,6 +237,7 @@ class Database(dict):
 
     def _update_from_read(self, items: dict) -> None:
         """Update DB from persisted storage without write-protection checks."""
+        register_secrets(items)
         super().update(items)
 
     def process_db_autofix(self, db: dict) -> bool:
@@ -243,6 +280,7 @@ class Database(dict):
 
     def save(self) -> bool:
         """Save database"""
+        register_secrets(self)
         if not self.process_db_autofix(self):
             try:
                 rev = self._revisions.pop()
@@ -275,7 +313,7 @@ class Database(dict):
             return True
 
         try:
-            self._db_file.write_text(json.dumps(self, indent=4))
+            private_write(self._db_file, json.dumps(self, indent=4))
         except Exception:
             logger.exception("Database save failed!")
             return False

@@ -33,11 +33,11 @@ from importlib.machinery import ModuleSpec
 from urllib.parse import urlparse
 
 import requests
-from pixelazertl.tl.custom import Message
-from pixelazertl.errors.common import ScamDetectionError
-from pixelazertl.errors.rpcerrorlist import MediaCaptionTooLongError
-from pixelazertl.tl.functions.channels import JoinChannelRequest
-from pixelazertl.tl.types import Channel, InputMediaWebPage
+from herokutl.tl.custom import Message
+from herokutl.errors.common import ScamDetectionError
+from herokutl.errors.rpcerrorlist import MediaCaptionTooLongError
+from herokutl.tl.functions.channels import JoinChannelRequest
+from herokutl.tl.types import Channel, InputMediaWebPage
 
 from .. import loader, main, utils
 from .._local_storage import RemoteStorage
@@ -76,8 +76,6 @@ class LoaderMod(loader.Module):
         self.fully_loaded = False
         self._links_cache = {}
         self._storage: RemoteStorage = None
-        self.checker_regex = utils.getBlockedStr()
-
 
         self.config = loader.ModuleConfig(
             loader.ConfigValue(
@@ -469,6 +467,18 @@ class LoaderMod(loader.Module):
 
                 return MODULE_LOADING_FAILED
 
+            if message is not None and "-f" not in utils.get_args(message):
+                if not await self._confirm_unsafe_module(
+                    r,
+                    message,
+                    origin=url,
+                    save_fs=False,
+                    name=module_name,
+                    url=url,
+                    blob_link=blob_link,
+                ):
+                    return MODULE_LOADING_SUCCESS
+
             installed = await self.load_module(
                 r,
                 message,
@@ -486,6 +496,114 @@ class LoaderMod(loader.Module):
             logger.exception("Failed to install external module %s", module_name)
             return MODULE_LOADING_FAILED
 
+    async def _inline_force_load(
+        self,
+        call: InlineCall,
+        doc: str,
+        origin: str,
+        save_fs: bool,
+        name: str | None = None,
+        url: str | None = None,
+        blob_link: bool = False,
+        remaining_confirmations: int = 1,
+        report_text: str = "",
+    ):
+        if await self._check_pass(call):
+            return
+
+        if remaining_confirmations > 1:
+            await call.edit(
+                report_text + self.strings["force_load_confirm_note"],
+                reply_markup=[
+                    {
+                        "text": self.strings["force_load_confirm_btn"],
+                        "callback": self._inline_force_load,
+                        "args": (
+                            doc,
+                            origin,
+                            save_fs,
+                            name,
+                            url,
+                            blob_link,
+                            remaining_confirmations - 1,
+                            report_text,
+                        ),
+                        "style": "danger",
+                    },
+                    {
+                        "text": self.strings["cancel"],
+                        "action": "close",
+                        "style": "primary",
+                    },
+                ],
+            )
+            return
+
+        await self.load_module(
+            doc,
+            call,
+            name=name,
+            origin=origin,
+            save_fs=save_fs,
+            blob_link=blob_link,
+        )
+
+    async def _confirm_unsafe_module(
+        self,
+        doc: str,
+        message: Message | None,
+        *,
+        origin: str = "<string>",
+        save_fs: bool = False,
+        name: str | None = None,
+        url: str | None = None,
+        blob_link: bool = False,
+    ) -> bool:
+        results = utils.scan_code(doc, filename=name or origin)
+        if not (results["unsafe"] or results["unsafe_warn"]):
+            return True
+
+        critical, warns = utils.format_scan_report(results)
+        text = self.strings["unsafe_module"].format(
+            critical=critical or "—",
+            warns=warns or "—",
+        )
+        confirmations = 2 if results["unsafe"] else 1
+
+        if message is not None and self.inline.init_complete:
+            if await self.inline.form(
+                text=text,
+                message=message,
+                reply_markup=[
+                    {
+                        "text": self.strings["force_load_btn"],
+                        "callback": self._inline_force_load,
+                        "args": (
+                            doc,
+                            url or origin,
+                            save_fs,
+                            name,
+                            url,
+                            blob_link,
+                            confirmations,
+                            text,
+                        ),
+                        "style": "danger",
+                    },
+                    {
+                        "text": self.strings["cancel"],
+                        "action": "close",
+                        "style": "primary",
+                    },
+                ],
+                force_me=True,
+            ):
+                return False
+
+        if message is not None:
+            await utils.answer(message, text)
+        return False
+
     async def _inline__load(
         self,
         call: InlineCall,
@@ -500,9 +618,7 @@ class LoaderMod(loader.Module):
 
     @loader.command(alias="lm")
     async def loadmod(self, message: Message):
-        """
-        lm <-f>  - '-f' to skip the check for unsafe commands
-        """
+        """<-f> - Load module from file (-f skips AST security check)"""
         if await self._check_pass(message):
             return
 
@@ -524,31 +640,15 @@ class LoaderMod(loader.Module):
             await utils.answer(message, self.strings["bad_unicode"])
             return
 
-        args = message.text
-        if "-f" not in args:
-            results = await utils.check_m(doc)
-            if results["unsafe"] or results["unsafe_warn"]:
-                await utils.answer(
-                    message,
-                    self.strings["unsafe_module"].format(
-                        critical="\n".join(
-                            [
-                                f"<code>{cmd}</code> - <b>{perm}</b>"
-                                for cmd, perm in results["critical"].items()
-                            ]
-                        )
-                        or "",
-                        warns="\n".join(
-                            [
-                                f"<code>{cmd}</code> - <b>{perm}</b>"
-                                for cmd, perm in results["warn"].items()
-                            ]
-                        )
-                        or "",
-                    ),
-                )
+        if "-f" not in utils.get_args(message):
+            if not await self._confirm_unsafe_module(
+                doc,
+                message,
+                origin=path_ or "<string>",
+                save_fs=True,
+            ):
                 return
-        
+
         if path_ is not None:
             await self.load_module(doc, message, origin=path_, save_fs=True)
         else:

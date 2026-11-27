@@ -9,14 +9,14 @@ import logging
 import shlex
 import typing
 
-import pixelazertl
-import pixelazertl.extensions
-import pixelazertl.extensions.html
-from pixelazertl.tl.custom.message import Message
+import herokutl
+import herokutl.extensions
+import herokutl.extensions.html
+from herokutl.tl.custom.message import Message
 
 from .entity import escape_html, relocate_entities
 
-parser = pixelazertl.utils.sanitize_parse_mode("html")
+parser = herokutl.utils.sanitize_parse_mode("html")
 logger = logging.getLogger(__name__)
 
 
@@ -35,8 +35,8 @@ def validate_html(html: str) -> str:
     :param html: HTML to validate
     :return: Valid HTML
     """
-    text, entities = pixelazertl.extensions.html.parse(html)
-    return pixelazertl.extensions.html.unparse(escape_html(text), entities)
+    text, entities = herokutl.extensions.html.parse(html)
+    return herokutl.extensions.html.unparse(escape_html(text), entities)
 
 
 def get_kwargs() -> dict[str, typing.Any]:
@@ -89,12 +89,15 @@ def get_args_html(message: Message) -> str:
     :param message: Message to get arguments from
     :return: String with HTML arguments
     """
-    prefix = message.client.loader.get_prefix()
+    prefix = next((
+        p for p in sorted(message.client.loader.get_prefixes(), key=len, reverse=True)
+        if (message.raw_text or "").startswith(p)
+    ), None)
 
     if not (message := message.text):
         return False
 
-    if prefix not in message:
+    if prefix is None:
         return message
 
     raw_text, entities = parser.parse(message)
@@ -102,9 +105,7 @@ def get_args_html(message: Message) -> str:
     raw_text = parser._add_surrogate(raw_text)
 
     try:
-        command = raw_text[
-            raw_text.index(prefix) : raw_text.index(" ", raw_text.index(prefix) + 1)
-        ]
+        command = raw_text[:raw_text.index(" ")]
     except ValueError:
         return ""
 
@@ -171,3 +172,36 @@ def get_args_bool(message: Message | str) -> list[bool]:
         elif lower_arg in ["false", "no", "0", "off"]:
             result.append(False)
     return result
+
+
+def normalize_prefixes(value):
+    values = [value] if isinstance(value, str) else value or []
+    return list(dict.fromkeys(p for p in values if isinstance(p, str) and p))
+
+
+def user_prefixes(db, namespace, user_id=None, self_id=None):
+    primary = db.get(namespace, "command_prefix", ".")
+    defaults = normalize_prefixes(primary) + normalize_prefixes(
+        db.get(namespace, "command_prefix_aliases", [])
+    )
+    defaults = normalize_prefixes(defaults) or ["."]
+    if user_id is None or user_id == self_id:
+        return defaults
+    personal = db.get(namespace, "command_prefixes", {}).get(str(user_id))
+    return normalize_prefixes(personal) or defaults
+
+
+def match_prefix(text, prefixes, translation):
+    ordered = sorted(prefixes, key=len, reverse=True)
+    for prefix in ordered:
+        if text.startswith(prefix):
+            return prefix, False
+    for prefix in ordered:
+        if text.startswith(prefix.translate(translation)):
+            return prefix, True
+    return None, False
+
+
+def format_prefixes(value):
+    prefixes = normalize_prefixes(value)
+    return prefixes[0] if len(prefixes) == 1 else "[" + ", ".join(prefixes) + "]"

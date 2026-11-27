@@ -18,9 +18,8 @@ import hashlib
 import logging
 import os
 
-import requests
-
 from . import utils
+from ._internal import fetch_text, validate_url
 from .tl_cache import CustomTelegramClient
 from .version import __version__
 
@@ -149,21 +148,24 @@ class RemoteStorage:
 
         return url, repo, module_name
 
-    async def fetch(self, url: str, auth: str | None = None) -> str:
+    async def fetch(
+        self, url: str, auth: str | None = None, trusted_url: str | None = None
+    ) -> str:
         """
         Fetches the module from the remote storage.
         :param url: URL to the module.
         :param auth: Optional authentication string in the format "username:password".
         :return: Module source code.
         """
+        validate_url(url)
         url, repo, module_name = self._parse_url(url)
         try:
-            r = await utils.run_sync(
-                requests.get,
+            content = await utils.run_sync(
+                fetch_text,
                 url,
-                auth=(tuple(auth.split(":", 1)) if auth else None),
+                auth=auth,
+                trusted_url=trusted_url,
             )
-            r.raise_for_status()
         except Exception:
             logger.debug(
                 "Can't load module from remote storage. Trying local storage.",
@@ -175,6 +177,6 @@ class RemoteStorage:
 
             raise
 
-        self._local_storage.save(repo, module_name, r.text)
+        self._local_storage.save(repo, module_name, content)
 
-        return r.text
+        return content

@@ -80,7 +80,7 @@ class Quickstart(loader.Module):
                     if not (
                         hasattr(content_channel, "forum") or not content_channel.forum
                     ):
-                        from pixelazertl.tl.functions.channels import ToggleForumRequest
+                        from herokutl.tl.functions.channels import ToggleForumRequest
 
                         try:
                             await self.client(
@@ -160,6 +160,7 @@ class Quickstart(loader.Module):
             3,
         )
 
+    async def inline_ready(self):
         if self.get("no_msg"):
             return
 

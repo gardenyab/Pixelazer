@@ -11,15 +11,15 @@ import logging
 
 from dataclasses import dataclass
 
-from pixelazertl.extensions import html
-from pixelazertl.tl.types import (
+from herokutl.extensions import html
+from herokutl.tl.types import (
     InputMediaPoll,
     Poll,
     PollAnswer,
     TextWithEntities,
     UpdateMessagePollVote,
 )
-from pixelazertl.tl.custom import Message
+from herokutl.tl.custom import Message
 
 from .. import loader
 from ..inline.types import BotInlineCall, BotInlineMessage
@@ -69,7 +69,11 @@ class LoaderRestrictor(loader.Module):
     async def client_ready(self):
         self.poll: PollStatus | None = None
 
-        if not self.get("passed", False):
+    async def inline_ready(self):
+        if self.get("passed", False):
+            return
+
+        try:
             await self.inline.bot.send_message(
                 self.client.tg_id,
                 self.strings["unlock_prompt"],
@@ -84,6 +88,8 @@ class LoaderRestrictor(loader.Module):
                     ]
                 ),
             )
+        except Exception:
+            logger.debug("Can't send unlock prompt", exc_info=True)
 
     async def _unlock_prompt_callback(self, call: BotInlineCall):
         await call.delete()

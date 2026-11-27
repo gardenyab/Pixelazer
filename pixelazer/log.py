@@ -25,17 +25,20 @@ import traceback
 import typing
 import os
 import functools
-from logging.handlers import RotatingFileHandler
 from collections.abc import Coroutine
 
-import pixelazertl
-from pixelazertl.errors import PersistentTimestampOutdatedError, TimeoutError
-from pixelazertl.errors.rpcbaseerrors import ServerError, RPCError
-from pixelazertl.errors.rpcerrorlist import FloodWaitError
+import herokutl
+from herokutl.errors import PersistentTimestampOutdatedError, TimeoutError
+from herokutl.errors.rpcbaseerrors import ServerError, RPCError
+from herokutl.errors.rpcerrorlist import FloodWaitError
 
 from . import utils
 from ._internal import (
+    PrivateRotatingFileHandler,
+    RedactingFormatter,
+    redact,
     get_branch_name,
+    get_client_id,
     check_commit_ancestor,
     reset_to_master,
     restore_worktree,
@@ -49,6 +52,10 @@ INTERNET_ERRORS = (
     asyncio.exceptions.TimeoutError,
     ServerError,
     PersistentTimestampOutdatedError,
+)
+COMMON_ERRORS = (
+    "InputPeerEmpty() does not have any entity type",
+    "https://docs.telethon.dev/en/stable/concepts/entities.html",
 )
 old = linecache.getlines
 
@@ -119,8 +126,8 @@ class HerokuException:
         full_stack: str,
         sysinfo: None | (tuple[object, Exception, traceback.TracebackException]) = None,
     ):
-        self.message = message
-        self.full_stack = full_stack
+        self.message = redact(message)
+        self.full_stack = redact(full_stack)
         self.sysinfo = sysinfo
         self.debug_url = None
 
@@ -144,7 +151,7 @@ class HerokuException:
                         == "Database"
                     ):
                         dictionary[key] = "<Database>"
-                    case pixelazertl.TelegramClient() | CustomTelegramClient():
+                    case herokutl.TelegramClient() | CustomTelegramClient():
                         dictionary[key] = f"<{value.__class__.__name__}>"
                     case _:
                         try:
@@ -157,7 +164,7 @@ class HerokuException:
 
             return dictionary
 
-        full_traceback = traceback.format_exc().replace(
+        full_traceback = redact(traceback.format_exc()).replace(
             "Traceback (most recent call last):\n",
             "",
         )
@@ -219,13 +226,13 @@ class HerokuException:
                 lineno,
                 utils.escape_html(name),
                 utils.escape_html(
-                    "".join(
+                    redact("".join(
                         traceback.format_exception_only(exc_type, exc_value)
-                    ).strip()
+                    ).strip())
                 ),
                 (
                     "\n💭 <b>Message:</b>"
-                    f" <code>{utils.escape_html(str(comment))}</code>"
+                    f" <code>{utils.escape_html(redact(comment))}</code>"
                     if comment
                     else ""
                 ),
@@ -255,10 +262,62 @@ class TelegramLogsHandler(logging.Handler):
         self.force_send_all = False
         self.tg_level = 20
         self.ignore_common = False
+        self._client_options: dict[int, dict] = {}
         self.targets = targets
         self.capacity = capacity
         self.lvl = logging.NOTSET
         self._send_lock = asyncio.Lock()
+
+    def set_client_options(
+        self,
+        client_id: int,
+        *,
+        force_send_all: bool | None = None,
+        tg_level: int | None = None,
+        ignore_common: bool | None = None,
+    ):
+        """Override logging options for a single client"""
+        options = self._client_options.setdefault(client_id, {})
+
+        for name, value in {
+            "force_send_all": force_send_all,
+            "tg_level": tg_level,
+            "ignore_common": ignore_common,
+        }.items():
+            if value is not None:
+                options[name] = value
+
+    def _option(self, client_id: int, name: str):
+        return self._client_options.get(client_id, {}).get(name, getattr(self, name))
+
+    def _min_tg_level(self) -> int:
+        return min(
+            (self._option(client_id, "tg_level") for client_id in self._mods),
+            default=self.tg_level,
+        )
+
+    def _common_ignored(self) -> bool:
+        if not self._mods:
+            return self.ignore_common
+
+        return all(
+            self._option(client_id, "ignore_common") for client_id in self._mods
+        )
+
+    def _receives(self, client_id: int, item: tuple) -> bool:
+        _, caller, levelno, common = item
+
+        if levelno < self._option(client_id, "tg_level"):
+            return False
+
+        if common and self._option(client_id, "ignore_common"):
+            return False
+
+        return (
+            caller is None and len(self._mods) == 1
+            or caller == client_id
+            or self._option(client_id, "force_send_all")
+        )
 
     def install_tg_log(self, mod: Module):
         if getattr(self, "_task", False):
@@ -306,7 +365,7 @@ class TelegramLogsHandler(logging.Handler):
             + f'<pre><code class="language-python">{item.full_stack}</code></pre>'
         )
 
-        chunks = list(utils.smart_split(*pixelazertl.extensions.html.parse(chunks), 4096))
+        chunks = list(utils.smart_split(*herokutl.extensions.html.parse(chunks), 4096))
 
         await call.edit(chunks[0])
 
@@ -341,6 +400,15 @@ class TelegramLogsHandler(logging.Handler):
 
     async def sender(self):
         async with self._send_lock:
+            destinations = [
+                client_id
+                for client_id, mod in self._mods.items()
+                if mod.inline.init_complete
+            ]
+            if not destinations:
+                self.tg_buff = []
+                return
+
             self._queue = {
                 client_id: utils.chunks(
                     utils.escape_html(
@@ -349,28 +417,24 @@ class TelegramLogsHandler(logging.Handler):
                                 item[0]
                                 for item in self.tg_buff
                                 if isinstance(item[0], str)
-                                and (
-                                    not item[1]
-                                    or item[1] == client_id
-                                    or self.force_send_all
-                                )
+                                and self._receives(client_id, item)
                             ]
                         )
                     ),
                     4096,
                 )
-                for client_id in self._mods
+                for client_id in destinations
             }
 
             self._exc_queue = {}
-            for client_id in self._mods:
+            for client_id in destinations:
                 topic_id = await self.get_logs_topic_id_by_client(client_id)
 
                 funcs = []
                 for item in self.tg_buff:
                     if not isinstance(item[0], HerokuException):
                         continue
-                    if not (not item[1] or item[1] == client_id or self.force_send_all):
+                    if not self._receives(client_id, item):
                         continue
                     if isinstance(item[0].sysinfo[1], INTERNET_ERRORS) and getattr(
                         self._mods[client_id].lookup("tester"), "config", {}
@@ -391,7 +455,7 @@ class TelegramLogsHandler(logging.Handler):
                                             self._mods[client_id].inline.bot,
                                             item[0],
                                         ),
-                                        "disable_security": True,
+                                        "force_me": True,
                                     },
                                 ],
                             ),
@@ -410,7 +474,7 @@ class TelegramLogsHandler(logging.Handler):
 
             self.tg_buff = []
 
-            for client_id in self._mods:
+            for client_id in destinations:
                 if client_id not in self._queue:
                     continue
 
@@ -473,30 +537,31 @@ class TelegramLogsHandler(logging.Handler):
                     exc_info=True,
                 )
 
+    @staticmethod
+    def _legacy_caller() -> int | None:
+        frame = sys._getframe(1)
+
+        while frame:
+            tag = frame.f_locals.get("_pixelazer_client_id_logging_tag")
+            if isinstance(tag, int):
+                return tag
+
+            frame = frame.f_back
+
+        return None
+
     def emit(self, record: logging.LogRecord):
         try:
-            caller = next(
-                (
-                    frame_info.frame.f_locals["_pixelazer_client_id_logging_tag"]
-                    for frame_info in inspect.stack()
-                    if isinstance(
-                        getattr(getattr(frame_info, "frame", None), "f_locals", {}).get(
-                            "_pixelazer_client_id_logging_tag"
-                        ),
-                        int,
-                    )
-                ),
-                False,
-            )
+            caller = get_client_id()
 
-            if not isinstance(caller, int):
-                caller = None
+            if caller is None:
+                caller = self._legacy_caller()
         except Exception:
             caller = None
 
         record.pixelazer_caller = caller
 
-        if record.levelno >= self.tg_level:
+        if record.levelno >= self._min_tg_level():
             if record.exc_info:
                 try:
                     if record.args:
@@ -512,19 +577,17 @@ class TelegramLogsHandler(logging.Handler):
                     comment=comment,
                 )
 
-                if not self.ignore_common or all(
-                    field not in exc.message
-                    for field in [
-                        "InputPeerEmpty() does not have any entity type",
-                        "https://docs.telethon.dev/en/stable/concepts/entities.html",
-                    ]
-                ):
-                    self.tg_buff += [(exc, caller)]
+                common = any(field in exc.message for field in COMMON_ERRORS)
+
+                if not common or not self._common_ignored():
+                    self.tg_buff += [(exc, caller, record.levelno, common)]
             else:
                 self.tg_buff += [
                     (
                         _tg_formatter.format(record),
                         caller,
+                        record.levelno,
+                        False,
                     )
                 ]
 
@@ -580,18 +643,18 @@ async def check_branch(me_id: int, allowed_ids: list, self):
     restart()
 
 
-_main_formatter = logging.Formatter(
+_main_formatter = RedactingFormatter(
     fmt="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
     style="%",
 )
-_tg_formatter = logging.Formatter(
+_tg_formatter = RedactingFormatter(
     fmt="[%(levelname)s] %(name)s: %(message)s\n",
     datefmt=None,
     style="%",
 )
 
-rotating_handler = RotatingFileHandler(
+rotating_handler = PrivateRotatingFileHandler(
     filename="pixelazer.log",
     mode="a",
     maxBytes=10 * 1024 * 1024,
@@ -609,7 +672,7 @@ def init():
             msg = record.getMessage()
             return "Failed to fetch updates" not in msg and "Sleep" not in msg
 
-    logging.getLogger("pixelazertl.network").addFilter(NoFetchUpdatesFilter())
+    logging.getLogger("herokutl.network").addFilter(NoFetchUpdatesFilter())
     handler = logging.StreamHandler()
     handler.setLevel(logging.INFO)
     handler.setFormatter(_main_formatter)
@@ -618,7 +681,7 @@ def init():
         TelegramLogsHandler((handler, rotating_handler), 7000)
     )
     logging.getLogger().setLevel(logging.NOTSET)
-    logging.getLogger("pixelazertl").setLevel(logging.WARNING)
+    logging.getLogger("herokutl").setLevel(logging.WARNING)
     logging.getLogger("matplotlib").setLevel(logging.WARNING)
     logging.getLogger("aiohttp").setLevel(logging.WARNING)
     logging.captureWarnings(True)

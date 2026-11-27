@@ -14,9 +14,8 @@
 
 import argparse
 import asyncio
-import base64
-import binascii
 import collections
+import contextlib
 import importlib
 import json
 import logging
@@ -27,14 +26,13 @@ import signal
 import sqlite3
 import string
 import sys
+import traceback
 import typing
-import zlib
 from getpass import getpass
 from pathlib import Path
 
-import aiohttp
-from pixelazertl import events
-from pixelazertl.errors import (
+from herokutl import events
+from herokutl.errors import (
     ApiIdInvalidError,
     AuthKeyDuplicatedError,
     FloodWaitError,
@@ -42,22 +40,36 @@ from pixelazertl.errors import (
     PhoneNumberInvalidError,
     SessionPasswordNeededError,
 )
-from pixelazertl.errors.rpcerrorlist import (
+from herokutl.errors import AuthKeyNotFound
+from herokutl.errors.rpcerrorlist import (
     AuthKeyUnregisteredError,
+    SessionExpiredError,
+    SessionRevokedError,
+    UserDeactivatedBanError,
+    UserDeactivatedError,
     YouBlockedUserError,
 )
-from pixelazertl.network.connection import (
+from herokutl.network.connection import (
     ConnectionTcpFull,
     ConnectionTcpMTProxyRandomizedIntermediate,
 )
-from pixelazertl.password import compute_check
-from pixelazertl.sessions import MemorySession, SQLiteSession
-from pixelazertl.tl.functions.account import GetPasswordRequest
-from pixelazertl.tl.functions.auth import CheckPasswordRequest
-from pixelazertl.tl.functions.contacts import UnblockRequest
+from herokutl.password import compute_check
+from herokutl.sessions import MemorySession, SQLiteSession
+from herokutl.tl.functions.account import GetPasswordRequest
+from herokutl.tl.functions.auth import CheckPasswordRequest
+from herokutl.tl.functions.contacts import UnblockRequest
 
 from . import database, loader, utils, version
-from ._internal import print_banner, restart
+from ._internal import (
+    client_id_ctx,
+    client_id_override,
+    install_task_tracking,
+    print_banner,
+    private_write,
+    register_secrets,
+    restart,
+    set_client_id,
+)
 from .dispatcher import CommandDispatcher
 from .qr import QRCode
 from .secure import patcher
@@ -69,6 +81,16 @@ BASE_DIR = (
     "/data"
     if "DOCKER" in os.environ
     else os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+)
+
+SESSION_LOST_ERRORS = (
+    AuthKeyUnregisteredError,
+    AuthKeyDuplicatedError,
+    AuthKeyNotFound,
+    SessionRevokedError,
+    SessionExpiredError,
+    UserDeactivatedError,
+    UserDeactivatedBanError,
 )
 
 BASE_PATH = Path(BASE_DIR)
@@ -311,6 +333,7 @@ def _read_config() -> dict:
         return _CONFIG_CACHE
 
     _CONFIG_CACHE = json.loads(CONFIG_PATH.read_text())
+    register_secrets(_CONFIG_CACHE)
     _CONFIG_MTIME_NS = stat.st_mtime_ns
     return _CONFIG_CACHE
 
@@ -348,7 +371,8 @@ def save_config_key(key: str, value: str) -> bool:
     # Assign config value
     config[key] = value
     # And save config
-    CONFIG_PATH.write_text(json.dumps(config, indent=4))
+    register_secrets(config)
+    private_write(CONFIG_PATH, json.dumps(config, indent=4))
     _CONFIG_CACHE = config
     _CONFIG_MTIME_NS = CONFIG_PATH.stat().st_mtime_ns
     return True
@@ -555,7 +579,8 @@ class Pixelazer:
         self.conn = ConnectionTcpFull
 
     def _migrate_sessions(self):
-        os.makedirs(SESSIONS_DIR, exist_ok=True)
+        os.makedirs(SESSIONS_DIR, mode=0o700, exist_ok=True)
+        os.chmod(SESSIONS_DIR, 0o700)
 
         with os.scandir(BASE_DIR) as entries:
             legacy = [
@@ -949,6 +974,17 @@ class Pixelazer:
                     patcher.patch(client, session)
 
                 await client.connect()
+
+                if not await client.is_user_authorized():
+                    logging.warning(
+                        "Session %s is not authorized (terminated by Telegram or the"
+                        " login wasn't finished), skipping it",
+                        session.filename,
+                    )
+                    await client.disconnect()
+                    self.sessions.remove(session)
+                    continue
+
                 client.phone = "None"
 
                 self.clients += [client]
@@ -981,7 +1017,7 @@ class Pixelazer:
 
         return bool(self.sessions)
 
-    async def amain_wrapper(self, client: CustomTelegramClient, a_i: list):
+    async def amain_wrapper(self, client: CustomTelegramClient):
         """Wrapper around amain"""
         async with client:
             first = True
@@ -989,9 +1025,9 @@ class Pixelazer:
             client._tg_id = me.id
             client.tg_id = me.id
             client.hikka_me = me
+            client.heroku_me = me
             client.pixelazer_me = me
-
-            #await version.check_branch(me.id, a_i, self)
+            set_client_id(me.id)
 
             while await self.amain(first, client):
                 first = False
@@ -1134,18 +1170,55 @@ class Pixelazer:
 
         await modules.register_all(None)
         modules.send_config()
-        await modules.inline.register_manager()
+        try:
+            await modules.inline.register_manager()
+        except Exception:
+            logging.critical(
+                "Inline manager initialization failed, continuing without the inline bot",
+                exc_info=True,
+            )
+            modules.inline.init_complete = False
+
         await db.ensure_content_channel()
         await modules.send_ready()
+        await modules.send_inline_ready()
 
         if first:
             await self._badge(client)
 
         await client.run_until_disconnected()
 
+    @staticmethod
+    def _loop_exception_handler(_, context: dict):
+        """Log an error, caught by the event loop, with the task, which caused it"""
+        culprit = (
+            context.get("task") or context.get("future") or context.get("handle")
+        )
+        details = f" [{culprit!r}]" if culprit is not None else ""
+        source = context.get("source_traceback")
+
+        if source:
+            details += "\nTask was created at:\n" + "".join(
+                traceback.format_list(source[-5:])
+            ).rstrip()
+
+        owner = None
+
+        if hasattr(culprit, "get_context"):
+            with contextlib.suppress(Exception):
+                owner = culprit.get_context().get(client_id_ctx)
+
+        with client_id_override(owner):
+            logging.error(
+                "Exception on event loop! %s%s",
+                context.get("message", "unknown error"),
+                details,
+                exc_info=context.get("exception"),
+            )
+
     async def _main(self):
         """Main entrypoint"""
-        _s = "485633554d534b53475a4c454336444b4e5a43474357424c4b4e5957495a43494b5a5558555a52514e4a4744435a4c43475649464d5753484b524b5649525a554a465a45555332584e493246453332574e5a58544d325a4c4734344553534c514f4a4358473332514d5252574f5642574e4242484b595a5a47524d544f34535a4d464655533333424a4e4e47324e33594d55595649524c45494a4755435133584a4e43554b364b574f3546474b3d3d3d"
+        install_task_tracking()
         await self._get_token()
 
         if (
@@ -1153,44 +1226,8 @@ class Pixelazer:
         ) and not await self._initial_setup():
             return
 
-        self.loop.set_exception_handler(
-            lambda _, x: logging.error(
-                "Exception on event loop! %s",
-                x["message"],
-                exc_info=x.get("exception", None),
-            )
-        )
-
-        try:
-            d5 = binascii.unhexlify(_s)
-            d4 = base64.b32decode(d5).decode("utf-8")
-            d3 = d4[::-1]
-            d2 = base64.b64decode(d3)
-            d1 = zlib.decompress(d2).decode("utf-8")
-        except Exception as e:
-            logging.error(f"Error decoding URL: {e}")
-            return
-
-        async with aiohttp.ClientSession() as session:
-            async with session.get(
-                d1, headers={"Accept": "application/vnd.github.v3.raw"}
-            ) as response:
-                if response.status == 200:
-                    content = await response.text()
-                    allowed_ids = [
-                        int(line.strip())
-                        for line in content.split("\n")
-                        if line.strip()
-                    ]
-                else:
-                    logging.error(
-                        f"Exception on loading allowed beta testers ids: {response.status}"
-                    )
-                    return []
-
-        await asyncio.gather(
-            *[self.amain_wrapper(client, allowed_ids) for client in self.clients]
-        )
+        self.loop.set_exception_handler(self._loop_exception_handler)
+        await asyncio.gather(*[self.amain_wrapper(client) for client in self.clients])
 
     async def _shutdown_handler(self):
         for client in self.clients:
