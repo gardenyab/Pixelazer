@@ -282,7 +282,7 @@ class UpdaterMod(loader.Module):
             if manual_update:
                 m = await self.inline.bot.send_photo(
                     self.tg_id,
-                    "https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_updated.png",
+                    "https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_updated.png?v=2",
                     caption=self.strings["update_required"].format(
                         current[:6],
                         '<a href="https://github.com/gardenyab/Pixelazer/compare/{}...{}">{}</a>'.format(
@@ -309,7 +309,7 @@ class UpdaterMod(loader.Module):
             else:
                 m = await self.inline.bot.send_photo(
                     self.tg_id,
-                    "https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_updated.png",
+                    "https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_updated.png?v=2",
                     caption=self.strings["autoupdate_notifier"].format(
                         self._pending[:6],
                         changelog,
@@ -823,7 +823,7 @@ class UpdaterMod(loader.Module):
         if not self.config["autoupdate"] and not self.get("autoupdate_answered", False):
             await self.inline.bot.send_photo(
                 self.tg_id,
-                photo="https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_updates.png",
+                photo="https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_updates.png?v=2",
                 caption=self.strings["autoupdate"],
                 reply_markup=self.inline.generate_markup(
                     [

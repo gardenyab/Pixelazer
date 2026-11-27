@@ -165,7 +165,7 @@ class Database(dict):
 
         avatar_path = Path(__file__).resolve().parents[1] / "assets" / "pixelazer_chats.png"
         avatar_data = avatar_path.read_bytes() if avatar_path.is_file() else (
-            "https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_chats.png"
+            "https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_chats.png?v=2"
         )
 
         if not content_channel:

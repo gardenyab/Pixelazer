@@ -466,6 +466,7 @@ pixelazer_config:
   libraries: "📦 Библиотеки"
   _cmd_doc_config: "Настроить модули"
   _cmd_doc_fconfig: "<модуль> <настройка> <значение> - установить значение конфига для модуля"
+  _cfg_rich_mode: "Показывать конфиг как Rich-сообщение с Rich-кнопками."
 
   name: GoyrokuConfig
 inline_stuff:

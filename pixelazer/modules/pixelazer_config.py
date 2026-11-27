@@ -150,6 +150,7 @@ Error: {}</b>""",
         "libraries": "📦 Libraries",
         "_cmd_doc_config": "Configure modules",
         "_cmd_doc_fconfig": "<module_name> <property_name> <config_value> - set the config value for the module",
+        "_cfg_rich_mode": "Show config as a Rich message with Rich buttons.",
         "_cls_doc": "Interactive configurator for Pixelazer Userbot",
     }
 
@@ -161,6 +162,108 @@ Error: {}</b>""",
                 "Change emoji when opening config",
                 validator=loader.validators.String(),
             ),
+            loader.ConfigValue(
+                "rich_mode",
+                False,
+                lambda: self.strings["_cfg_rich_mode"],
+                validator=loader.validators.Boolean(),
+            ),
+        )
+
+    @staticmethod
+    def _to_rich_html(text: str) -> str:
+        normalized = text.replace("\r\n", "\n")
+        normalized = normalized.replace("<blockquote expandable>", "<blockquote>")
+        paragraphs = [p.strip() for p in normalized.split("\n\n") if p.strip()]
+        if not paragraphs:
+            return f"<p>{normalized}</p>"
+        return "".join(
+            f"<p>{paragraph.replace(chr(10), '<br>')}</p>" for paragraph in paragraphs
+        )
+
+    @staticmethod
+    def _enhance_rich_markup(
+        reply_markup: HerokuReplyMarkup | None,
+    ) -> HerokuReplyMarkup | None:
+        if not isinstance(reply_markup, list):
+            return reply_markup
+
+        emoji_map = {
+            "📁": "5433653135799228968",
+            "📦": "5431736674147114227",
+            "✍️": "5404397691184643955",
+            "🛰": "5341715473882955310",
+            "🛸": "5341715473882955310",
+            "ℹ️": "5879785854284599288",
+            "🚸": "5879785854284599288",
+            "🔒": "5879785854284599288",
+        }
+
+        def _enrich_button(button: typing.Any) -> typing.Any:
+            if not isinstance(button, dict):
+                return button
+            enriched = dict(button)
+            btn_text = str(enriched.get("text", ""))
+            if "style" not in enriched:
+                if enriched.get("action") == "close" or btn_text.startswith(("🔻", "🚫", "❌")):
+                    enriched["style"] = "danger"
+                elif btn_text.startswith(("✅", "➕", "♻️")):
+                    enriched["style"] = "success"
+                else:
+                    enriched["style"] = "primary"
+            if "emoji_id" not in enriched:
+                for prefix, emoji_id in emoji_map.items():
+                    if btn_text.startswith(prefix):
+                        enriched["emoji_id"] = emoji_id
+                        break
+            return enriched
+
+        enhanced: list[typing.Any] = []
+        for row in reply_markup:
+            if isinstance(row, list):
+                enhanced.append([_enrich_button(btn) for btn in row])
+            elif isinstance(row, dict):
+                enhanced.append(_enrich_button(row))
+            else:
+                enhanced.append(row)
+        return enhanced
+
+    async def _answer_config(
+        self,
+        target: Message | InlineCall | _InlineFormDraft,
+        text: str,
+        reply_markup: HerokuReplyMarkup | None = None,
+        **kwargs: typing.Any,
+    ) -> typing.Any:
+        if self.config["rich_mode"]:
+            rich_markup = self._enhance_rich_markup(reply_markup)
+            rich_html = self._to_rich_html(text)
+            if isinstance(target, Message):
+                return await utils.answer(
+                    target,
+                    text,
+                    reply_markup=rich_markup,
+                    rich_message=rich_html,
+                    **kwargs,
+                )
+            return await target.edit(
+                text,
+                reply_markup=rich_markup,
+                rich_message=rich_html,
+                **kwargs,
+            )
+
+        if isinstance(target, Message):
+            return await utils.answer(
+                target,
+                text,
+                reply_markup=reply_markup,
+                **kwargs,
+            )
+        return await target.edit(
+            text,
+            reply_markup=reply_markup,
+            **kwargs,
         )
 
     @staticmethod
@@ -285,7 +388,7 @@ Error: {}</b>""",
         try:
             self.lookup(mod).config[option] = query
         except loader.validators.ValidationError as e:
-            await call.edit(
+            await self._answer_config(call, 
                 self.strings["validation_error"].format(e.args[0]),
                 reply_markup={
                     "text": self.strings["try_again"],
@@ -295,7 +398,7 @@ Error: {}</b>""",
             )
             return
 
-        await call.edit(
+        await self._answer_config(call, 
             self.strings[
                 "option_saved" if isinstance(obj_type, bool) else "option_saved_lib"
             ].format(
@@ -332,7 +435,7 @@ Error: {}</b>""",
         mod_instance = self.lookup(mod)
         mod_instance.config[option] = mod_instance.config.getdef(option)
 
-        await call.edit(
+        await self._answer_config(call, 
             self.strings[
                 "option_reset" if isinstance(obj_type, bool) else "option_reset_lib"
             ].format(
@@ -369,7 +472,7 @@ Error: {}</b>""",
         try:
             self.lookup(mod).config[option] = value
         except loader.validators.ValidationError as e:
-            await call.edit(
+            await self._answer_config(call, 
                 self.strings["validation_error"].format(e.args[0]),
                 reply_markup={
                     "text": self.strings["try_again"],
@@ -394,7 +497,7 @@ Error: {}</b>""",
             )
         )
 
-        await call.edit(
+        await self._answer_config(call, 
             self.strings[
                 (
                     "configuring_option"
@@ -505,7 +608,7 @@ Error: {}</b>""",
 
             self.lookup(mod).config[option] = self.lookup(mod).config[option] + query
         except loader.validators.ValidationError as e:
-            await call.edit(
+            await self._answer_config(call, 
                 self.strings["validation_error"].format(e.args[0]),
                 reply_markup={
                     "text": self.strings["try_again"],
@@ -515,7 +618,7 @@ Error: {}</b>""",
             )
             return
 
-        await call.edit(
+        await self._answer_config(call, 
             self.strings[
                 "option_saved" if isinstance(obj_type, bool) else "option_saved_lib"
             ].format(
@@ -575,7 +678,7 @@ Error: {}</b>""",
                     " target list"
                 )
         except loader.validators.ValidationError as e:
-            await call.edit(
+            await self._answer_config(call, 
                 self.strings["validation_error"].format(e.args[0]),
                 reply_markup={
                     "text": self.strings["try_again"],
@@ -585,7 +688,7 @@ Error: {}</b>""",
             )
             return
 
-        await call.edit(
+        await self._answer_config(call, 
             self.strings[
                 "option_saved" if isinstance(obj_type, bool) else "option_saved_lib"
             ].format(
@@ -693,7 +796,7 @@ Error: {}</b>""",
         try:
             self.lookup(mod).config[option] = value
         except loader.validators.ValidationError as e:
-            await call.edit(
+            await self._answer_config(call, 
                 self.strings["validation_error"].format(e.args[0]),
                 reply_markup={
                     "text": self.strings["try_again"],
@@ -703,7 +806,7 @@ Error: {}</b>""",
             )
             return
 
-        await call.edit(
+        await self._answer_config(call, 
             self.strings[
                 "option_saved" if isinstance(obj_type, bool) else "option_saved_lib"
             ].format(
@@ -747,7 +850,7 @@ Error: {}</b>""",
 
             self.lookup(mod).config.reload()
         except loader.validators.ValidationError as e:
-            await call.edit(
+            await self._answer_config(call, 
                 self.strings["validation_error"].format(e.args[0]),
                 reply_markup={
                     "text": self.strings["try_again"],
@@ -1018,7 +1121,7 @@ Error: {}</b>""",
             )
             match validator.internal_id:
                 case "Boolean":
-                    await call.edit(
+                    await self._answer_config(call, 
                         text,
                         reply_markup=additonal_button_row
                         + self._put_pagination_before_nav(
@@ -1028,7 +1131,7 @@ Error: {}</b>""",
                     )
                     return
                 case "Series":
-                    await call.edit(
+                    await self._answer_config(call, 
                         text,
                         reply_markup=additonal_button_row
                         + self._put_pagination_before_nav(
@@ -1040,7 +1143,7 @@ Error: {}</b>""",
                     )
                     return
                 case "Choice":
-                    await call.edit(
+                    await self._answer_config(call, 
                         text,
                         reply_markup=additonal_button_row
                         + self._put_pagination_before_nav(
@@ -1052,7 +1155,7 @@ Error: {}</b>""",
                     )
                     return
                 case "MultiChoice":
-                    await call.edit(
+                    await self._answer_config(call, 
                         text,
                         reply_markup=additonal_button_row
                         + self._put_pagination_before_nav(
@@ -1084,7 +1187,7 @@ Error: {}</b>""",
             ),
         )
 
-        await call.edit(
+        await self._answer_config(call, 
             text,
             reply_markup=additonal_button_row
             + [
@@ -1199,7 +1302,7 @@ Error: {}</b>""",
                 ),
             )
 
-            return await call.edit(
+            return await self._answer_config(call, 
                 cat_text,
                 reply_markup=list(
                     utils.chunks(
@@ -1254,7 +1357,7 @@ Error: {}</b>""",
                 ),
             )
 
-            return await call.edit(
+            return await self._answer_config(call, 
                 text,
                 reply_markup=list(
                     utils.chunks(
@@ -1348,7 +1451,7 @@ Error: {}</b>""",
             functools.partial(self.inline__configure_page, mod=mod, obj_type=obj_type),
         )
 
-        await call.edit(
+        await self._answer_config(call, 
             text,
             reply_markup=list(utils.chunks(btns, 2))
             + pagination
@@ -1472,7 +1575,7 @@ Error: {}</b>""",
             for folder_name in sorted(all_folders.keys())
         ]
 
-        await utils.answer(
+        await self._answer_config(
             call,
             self.strings["choose_core"],
             reply_markup=[
@@ -1575,7 +1678,7 @@ Error: {}</b>""",
                     f"<tg-emoji emoji-id=5253713110111365241>▫️</tg-emoji> <b>{utils.escape_html(mod_name)}</b>"
                 )
 
-        await call.edit(
+        await self._answer_config(call, 
             self.strings["configuring_folder"].format(
                 utils.escape_html(folder),
                 "\n".join(text_parts) if text_parts else "No options",
@@ -1659,7 +1762,7 @@ Error: {}</b>""",
             ]
         ]
 
-        await call.edit(
+        await self._answer_config(call, 
             self.strings[
                 "configure" if isinstance(obj_type, bool) else "configure_lib"
             ],

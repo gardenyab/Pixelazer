@@ -510,6 +510,7 @@ pixelazer_config:
   libraries: "📦 Libraries"
   _cmd_doc_config: "Configure modules"
   _cmd_doc_fconfig: "<module_name> <property_name> <config_value> - set the config value for the module"
+  _cfg_rich_mode: "Show config as a Rich message with Rich buttons."
   _cls_doc: "Interactive configurator for Pixelazer Userbot"
 
 inline_stuff:

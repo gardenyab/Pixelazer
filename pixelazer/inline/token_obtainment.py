@@ -13,6 +13,7 @@
 import asyncio
 import logging
 import os
+from pathlib import Path
 import random
 import re
 import typing
@@ -132,7 +133,7 @@ class TokenObtainment(InlineUnit):
 
                 if "DOCKER" in os.environ:
                     m = await conv.send_file(
-                        "https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_profile_photo.png"
+                        "https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_profile_photo.png?v=2"
                     )
                 else:
                     m = await conv.send_file(
@@ -371,7 +372,9 @@ class TokenObtainment(InlineUnit):
 
             try:
                 await fw_protect()
-                m = await conv.send_file(avatar_path)
+                if not avatar_path.is_file():
+                    raise FileNotFoundError(f"Bot avatar not found: {avatar_path}")
+                m = await conv.send_file(str(avatar_path), force_document=False)
                 r = await conv.get_response()
                 logger.debug(">> <Photo>")
                 logger.debug("<< %s", r.raw_text)
@@ -381,6 +384,10 @@ class TokenObtainment(InlineUnit):
                 r = await conv.get_response()
                 logger.debug(">> %s", m.raw_text)
                 logger.debug("<< %s", r.raw_text)
+                await fw_protect()
+                await m.delete()
+                await r.delete()
+                raise
 
             await fw_protect()
             await m.delete()

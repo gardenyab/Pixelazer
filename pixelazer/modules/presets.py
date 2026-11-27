@@ -131,7 +131,7 @@ class Presets(loader.Module):
     async def _menu(self):
         await self.inline.bot.send_photo(
             self._client.tg_id,
-            "https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_presets.png",
+            "https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_presets.png?v=2",
             caption=self.strings["welcome"],
             reply_markup=self.inline.generate_markup(self._markup_gen()),
         )
@@ -352,7 +352,7 @@ class Presets(loader.Module):
         """| Packs of modules to load"""
         await self.inline.form(
             message=message,
-            photo="https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_presets.png",
+            photo="https://raw.githubusercontent.com/gardenyab/Pixelazer/refs/heads/master/assets/pixelazer_presets.png?v=2",
             text=self.strings["welcome"].replace(
                 "/presets", self.get_prefix() + "presets"
             ),

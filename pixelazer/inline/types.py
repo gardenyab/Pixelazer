@@ -34,11 +34,14 @@ class InlineMessage:
     async def edit(self, *args, **kwargs) -> "InlineMessage":
         rich_message = kwargs.pop("rich_message", None)
         if rich_message is not None:
-            rich_markup = (
-                self.inline_manager.generate_markup(kwargs.get("reply_markup"))
-                if kwargs.get("reply_markup") is not None
-                else None
-            )
+            reply_markup = kwargs.get("reply_markup")
+            if reply_markup is not None:
+                normalized = self.inline_manager._validate_markup(reply_markup) or []
+                rich_markup = self.inline_manager.generate_markup(normalized)
+                if self.unit_id in self._units:
+                    self._units[self.unit_id]["buttons"] = normalized
+            else:
+                rich_markup = None
             await self.inline_manager.bot.edit_rich_message(
                 rich_message,
                 inline_message_id=self.inline_message_id,
