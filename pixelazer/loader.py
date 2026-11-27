@@ -29,6 +29,7 @@ from functools import partial, wraps
 from pathlib import Path
 from types import FunctionType
 from uuid import uuid4
+import copy
 
 from herokutl.tl.tlobject import TLObject
 
